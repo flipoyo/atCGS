@@ -1,11 +1,11 @@
 # The workspace tree of atCGS's own development (Dogfooding S4): project ComplexGraphSync on
-# CGS-ALPHA, with ComplexGitSync nested and the OPX side of the agentic mounts. It is the
-# spec this workspace is bootstrapped from. A plain project name, not a level file: the
+# HT-BETA, with ComplexGitSync nested and the OPX side of the agentic mounts. The Owner's
+# workspace is .config/cgs-dev-beta.cgs (project cgs); this one is kept as the dogfooding twin. A plain project name, not a level file: the
 # dash rule of LinkAtCGS §7 would read a `-opx` suffix as a branch.
 #     pixi run cgitsync bootstrap examples/ComplexGraphSync.cgs ComplexGraphSync
 # ComplexGitSync/examples/cgs-opx.cgs was the same tree; tests/test_layers.py checks they agree.
 
-project = { name = "ComplexGraphSync", default_branch = "CGS-ALPHA" }
+project = { name = "ComplexGraphSync", default_branch = "HT-BETA" }
 
 repos = [
     { repository = "github:flipoyo/atCGS", relative_path = ".", fallback_branch = "main" },

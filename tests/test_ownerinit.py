@@ -16,15 +16,15 @@ import atcgs
 import atcgs.commands as cmd
 import atcgs.ownerinit as ownerinit
 from atcgs import Authorization, OpFrontier, Unauthorized, credential, onboard, pin
-from atcgs.glyph import open_glyph
 from atcgs.journal import Register
+from atcgs.ukey import open_universal
 from tests.test_onboard import FAKE_GH
 from tests.test_project_register import AUTH, OPX, git
 
 BOB_LOGIN = ("bob", "bob passphrase")
 OWNER = ["opx", "opx passphrase"]
 URL = "https://example.test/flipoyo/{}.git"
-CGS = """project = { name = "cgs", default_branch = "CGS-ALPHA" }
+CGS = """project = { name = "cgs", default_branch = "HT-BETA" }
 repos = [
     { repository = "github:flipoyo/atCGS", relative_path = "." },
     { repository = "github:flipoyo/omniscience", relative_path = ".omniscience" },
@@ -92,7 +92,7 @@ class OwnerInit(unittest.TestCase):
         self.remotes = {name: self.bare(name) for name in ("atCGS", ".memory", "omniscience", "lib-memory")}
         self.ws = self.dir / "trees" / "cgs-20261106"
         self.make_workspace()
-        env = {"ATCGS_KDF_PROFILE": "test", "ATCGS_GLYPHS": str(self.dir / "glyphs"), "ATCGS_TREES": str(self.dir / "trees"),
+        env = {"ATCGS_KDF_PROFILE": "test", "ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_TREES": str(self.dir / "trees"),
                "FAKE_GH": str(self.gh_state), "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
                "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         patch = mock.patch.dict(os.environ, env)
@@ -103,7 +103,7 @@ class OwnerInit(unittest.TestCase):
         root = mock.patch.object(cmd, "ROOT", self.ws)
         root.start()
         self.addCleanup(root.stop)
-        self.glyph = cmd.glyph_path(OPX.uid)
+        self.ukey = cmd.universal_path(OPX.uid)
 
     def bare(self, name):
         remote = self.dir / f"{name}.git"
@@ -115,7 +115,8 @@ class OwnerInit(unittest.TestCase):
             (seed / "spec").mkdir()
             (seed / "spec" / ".keep").write_text("")
             (seed / "examples").mkdir()
-            (seed / "examples" / "cgs-alpha.cgs").write_text(CGS)
+            (seed / ".config").mkdir()
+            (seed / ".config" / "cgs-dev-beta.cgs").write_text(CGS)
             (seed / "examples" / "proj.cgs").write_text(PROJ)
         git(seed, "add", "-A")
         git(seed, "commit", "-qm", "init")
@@ -165,12 +166,12 @@ class CaseNewTests(OwnerInit):
         self.assertEqual({r.rsplit("/", 1)[-1]: g.role for r, g in state.roles(OPX.uid).items()},
                          {"atCGS": "OPX", "omniscience": "OPX", ".memory": "OPX"})
         self.assertEqual(len(self.owner_register().identity.entries()), 1)
-        # the GLYPH, the deploy keys, the pushed register, the published identities
-        self.assertEqual(len(open_glyph(OPX, self.glyph.read_bytes())), 3)
+        # the UniversalKey, the deploy keys, the pushed register, the published identities
+        self.assertEqual(len(open_universal(OPX, self.ukey.read_bytes())), 3)
         self.assertEqual(len(self.gh_keys()), 3)
         self.assertIn("atcgs init", git(self.remotes[".memory"], "log", "-1", "--format=%s", "main"))
         self.assertIn(OPX.uid, git(self.remotes["omniscience"], "show", "CGS-MOLO:atcgs/identity.jsonl"))
-        self.assertTrue(credential.collect(OPX, self.glyph.read_bytes(), [("master", self.ws)], OPX.pub)["ok"])
+        self.assertTrue(credential.collect(OPX, self.ukey.read_bytes(), [("master", self.ws)], OPX.pub)["ok"])
 
     def test_nothing_is_edited_by_hand_and_the_run_asks_the_password_once(self):
         with mock.patch.object(cmd, "ask", side_effect=[*OWNER, OWNER[1]]) as asked:
@@ -182,12 +183,12 @@ class CaseNewTests(OwnerInit):
 
     def test_a_second_run_changes_nothing_and_shows_the_credentials(self):
         self.run_init()
-        before = (self.glyph.read_bytes(), (self.ws / "spec" / "opx.toml").read_text(), self.gh_keys(),
+        before = (self.ukey.read_bytes(), (self.ws / "spec" / "opx.toml").read_text(), self.gh_keys(),
                   self.owner_register().access.path.read_bytes())
         out = self.run_init(answers=OWNER)
         self.assertEqual(out["case"], "ok")
         self.assertIn("ok", out["__text__"])
-        self.assertEqual(before, (self.glyph.read_bytes(), (self.ws / "spec" / "opx.toml").read_text(), self.gh_keys(),
+        self.assertEqual(before, (self.ukey.read_bytes(), (self.ws / "spec" / "opx.toml").read_text(), self.gh_keys(),
                                   self.owner_register().access.path.read_bytes()))
 
     def test_another_login_is_refused_once_a_key_is_pinned(self):
@@ -199,7 +200,7 @@ class CaseNewTests(OwnerInit):
         self.assertEqual(self.run_init("--plan")["reason"], "plan only")
         self.assertEqual(self.run_init(yes=False)["reason"], "declined")
         self.assertIsNone(pin.read(self.ws))
-        self.assertFalse(self.glyph.exists())
+        self.assertFalse(self.ukey.exists())
         self.assertEqual(self.gh_keys(), [])
         self.assertEqual(self.owner_register().identity.entries(), [])
 
@@ -212,23 +213,23 @@ class CaseNewTests(OwnerInit):
 
 
 class CaseAnotherMachineTests(OwnerInit):
-    def test_a_pinned_machine_with_no_glyph_rebuilds_it_instead_of_enrolling_again(self):
+    def test_a_pinned_machine_with_no_ukey_rebuilds_it_instead_of_enrolling_again(self):
         self.run_init()
-        self.glyph.unlink()
+        self.ukey.unlink()
         out = self.run_init(answers=OWNER)
         self.assertEqual(out["case"], "rebuild")
         self.assertTrue(out["applied"])
         self.assertEqual(len(self.owner_register().identity.entries()), 1)  # the error of 2026-11-06 cannot happen
-        self.assertTrue(credential.collect(OPX, self.glyph.read_bytes(), [("master", self.ws)], OPX.pub)["ok"])
+        self.assertTrue(credential.collect(OPX, self.ukey.read_bytes(), [("master", self.ws)], OPX.pub)["ok"])
 
     def test_from_takes_a_copy_you_still_have(self):
         self.run_init()
-        keep = self.dir / "copy.glyph"
-        shutil.copy(self.glyph, keep)
-        want = self.glyph.read_bytes()
-        self.glyph.unlink()
+        keep = self.dir / "copy.ukey"
+        shutil.copy(self.ukey, keep)
+        want = self.ukey.read_bytes()
+        self.ukey.unlink()
         out = self.run_init("--from", str(keep), answers=OWNER)
-        self.assertEqual((out["keys"], self.glyph.read_bytes()), (3, want))
+        self.assertEqual((out["keys"], self.ukey.read_bytes()), (3, want))
 
 
 class CaseProjectTests(OwnerInit):
@@ -245,27 +246,27 @@ class CaseProjectTests(OwnerInit):
     def test_a_project_costs_one_new_key_the_others_are_reused(self):
         self.run_init()
         tree = self.make_project()
-        before = {(k.repo, k.role) for k in open_glyph(OPX, self.glyph.read_bytes())}
+        before = {(k.repo, k.role) for k in open_universal(OPX, self.ukey.read_bytes())}
         out = self.run_init("PROJ", answers=OWNER)
         self.assertEqual(out["case"], "project")
-        glyph = {(k.repo, k.role) for k in open_glyph(OPX, self.glyph.read_bytes())}
-        self.assertEqual(glyph - before, {("github:flipoyo/lib", "OPX")})  # one new key
-        self.assertTrue(before <= glyph)  # the others are the very same keys
+        ukey = {(k.repo, k.role) for k in open_universal(OPX, self.ukey.read_bytes())}
+        self.assertEqual(ukey - before, {("github:flipoyo/lib", "OPX")})  # one new key
+        self.assertTrue(before <= ukey)  # the others are the very same keys
         self.assertEqual(len(self.gh_keys()), 4)  # only lib was added to GitHub
         reg = Register(tree / ".cgitsync" / ".memory" / ".register", OPX.pub)
         self.assertEqual({r.rsplit("/", 1)[-1] for r in reg.state().roles(OPX.uid)}, {"lib", "atCGS", ".memory", "omniscience"})
         self.assertIn("atcgs init PROJ", git(self.remotes["lib-memory"], "log", "-1", "--format=%s", "main"))
 
-    def test_a_project_needs_the_glyph_of_a_first_init(self):
+    def test_a_project_needs_the_ukey_of_a_first_init(self):
         self.run_init()
         self.make_project()
-        self.glyph.unlink()
-        self.assertIn("no GLYPH", " ".join(self.run_init("PROJ", "--plan", answers=OWNER)["problems"]))
+        self.ukey.unlink()
+        self.assertIn("no UniversalKey", " ".join(self.run_init("PROJ", "--plan", answers=OWNER)["problems"]))
         with mock.patch.object(cmd, "ask", side_effect=OWNER), mock.patch.object(ownerinit, "confirm") as asked:
             with self.assertRaisesRegex(ValueError, "1 problem"):
                 ownerinit.run(AUTH, ("PROJ",))
         asked.assert_not_called()  # refused before the `y` (TUTO 1 B3 run before A, 2026-11-08)
-        self.assertFalse(self.glyph.exists())
+        self.assertFalse(self.ukey.exists())
 
     def test_the_verb_and_its_flags(self):
         for args in ([], ["--plan"], ["PROJ"], ["PROJ", "--plan"], ["--from", "x"]):
@@ -307,7 +308,7 @@ class GuardTests(OwnerInit):
                 ownerinit.run(AUTH, (), gh=gh)
             asked.assert_not_called()
             self.assertIsNone(pin.read(self.ws))
-            self.assertFalse(self.glyph.exists())
+            self.assertFalse(self.ukey.exists())
 
     def test_a_failing_tool_is_one_line_and_exit_1(self):
         err = io.StringIO()
@@ -320,18 +321,18 @@ class GuardTests(OwnerInit):
         with self.assertRaisesRegex(Unauthorized, "ATCGS_AUTHORIZE=OPX pixi run cgs OPX"):
             Authorization(frozenset()).require("OPX")
 
-    def test_init_refuses_an_atcgs_behind_cgs_alpha(self):
-        self.assertIsNone(ownerinit.behind(self.ws))  # no CGS-ALPHA on that remote: it cannot be told, so no refusal
+    def test_init_refuses_an_atcgs_behind_ht_beta(self):
+        self.assertIsNone(ownerinit.behind(self.ws))  # no HT-BETA on that remote: it cannot be told, so no refusal
         seed = self.dir / "seed-atCGS"
-        git(seed, "checkout", "-q", "-b", "CGS-ALPHA")
+        git(seed, "checkout", "-q", "-b", "HT-BETA")
         (seed / "new.txt").write_text("a newer atCGS\n")
         git(seed, "add", "-A")
         git(seed, "commit", "-qm", "newer")
-        git(seed, "push", "-q", "origin", "CGS-ALPHA")
+        git(seed, "push", "-q", "origin", "HT-BETA")
         self.assertEqual(ownerinit.behind(self.ws), 1)
-        with self.assertRaisesRegex(ValueError, "1 commit.*behind origin/CGS-ALPHA.*git pull"):
+        with self.assertRaisesRegex(ValueError, "1 commit.*behind origin/HT-BETA.*git pull"):
             self.run_init()
-        self.assertFalse(self.glyph.exists())  # refused before anything was asked or made
+        self.assertFalse(self.ukey.exists())  # refused before anything was asked or made
 
     def test_a_push_of_atcgs_waits_for_its_tests(self):
         root = self.dir / "tree"
@@ -347,17 +348,20 @@ class GuardTests(OwnerInit):
 
 
 class RetiredBranchTests(OwnerInit):
-    def test_a_workspace_on_a_retired_level_branch_is_never_the_master(self):
+    def test_a_workspace_on_a_retired_branch_is_never_the_master(self):
         memory = self.ws / ".cgitsync" / ".memory"
         self.assertIsNone(credential.retired_branch(self.ws))
         git(memory, "checkout", "-q", "-b", "ComplexGitSync_cgs_opx")
         self.assertEqual(credential.retired_branch(self.ws), "ComplexGitSync_cgs_opx")
-        with self.assertRaisesRegex(ValueError, "retired level branch.*install a new workspace|retired level branch"):
+        with self.assertRaisesRegex(ValueError, "retired branch.*installs a new workspace"):
             ownerinit.workspace()  # this very workspace is the running atCGS
         with mock.patch.object(cmd, "ROOT", self.dir / "elsewhere"):
             self.assertIsNone(ownerinit.workspace())  # found under ATCGS_TREES, but retired: ignored
         git(memory, "checkout", "-q", "main")
-        git(memory, "checkout", "-q", "-b", "ComplexGitSync_cgs_CGS-ALPHA")
+        git(memory, "checkout", "-q", "-b", "ComplexGitSync_cgs_CGS-ALPHA")  # the line before 1.14.0
+        self.assertEqual(credential.retired_branch(self.ws), "ComplexGitSync_cgs_CGS-ALPHA")
+        git(memory, "checkout", "-q", "main")
+        git(memory, "checkout", "-q", "-b", "ComplexGitSync_cgs_HT-BETA")
         self.assertIsNone(credential.retired_branch(self.ws))
 
     def test_a_pinned_machine_with_only_a_retired_workspace_installs_a_new_one_and_leaves_the_old_alone(self):
@@ -372,7 +376,8 @@ class RetiredBranchTests(OwnerInit):
         (elsewhere / "spec").mkdir(parents=True)
         shutil.copy(self.ws / "spec" / "opx.toml", elsewhere / "spec" / "opx.toml")
         shutil.copytree(self.ws / "examples", elsewhere / "examples")
-        self.glyph.unlink()
+        shutil.copytree(self.ws / ".config", elsewhere / ".config")
+        self.ukey.unlink()
         installed = []
 
         def fake_install(cgs, name):
@@ -382,8 +387,8 @@ class RetiredBranchTests(OwnerInit):
 
         with mock.patch.object(cmd, "ROOT", elsewhere), mock.patch.object(ownerinit, "install", fake_install):
             out = self.run_init(answers=OWNER)
-        self.assertEqual((out["case"], installed), ("rebuild", [("cgs-alpha.cgs", "cgs")]))
+        self.assertEqual((out["case"], installed), ("rebuild", [("cgs-dev-beta.cgs", "cgs")]))
         self.assertEqual(out["steps"][0]["step"], "install")
         self.assertEqual((memory / ".register" / "access.jsonl").read_bytes(), old_register)  # never rewritten
-        self.assertEqual(len(open_glyph(OPX, self.glyph.read_bytes())), 3)
-        self.assertTrue(credential.collect(OPX, self.glyph.read_bytes(), [("master", fresh)], OPX.pub)["ok"])
+        self.assertEqual(len(open_universal(OPX, self.ukey.read_bytes())), 3)
+        self.assertTrue(credential.collect(OPX, self.ukey.read_bytes(), [("master", fresh)], OPX.pub)["ok"])

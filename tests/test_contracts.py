@@ -24,7 +24,7 @@ class TestContracts(unittest.TestCase):
         report = inspect()
         self.assertEqual(report["public_rows"], 4)
         self.assertEqual(report["opfrontier_rows"], 3)
-        self.assertEqual((report["key_rows"], report["glyph_rows"]), (2, 2))
+        self.assertEqual((report["key_rows"], report["ukey_rows"]), (2, 2))
         self.assertFalse(report["published"])
 
     def test_public_tuples(self):
@@ -34,17 +34,17 @@ class TestContracts(unittest.TestCase):
         self.assertEqual(
             FIXTURES["public_boundary"]["sequence"][2], ("HASH", "DELTA", "CGS", "OPX")
         )
-        self.assertNotIn("GLYPH", {f for row in FIXTURES["public_boundary"]["sequence"] for f in row})
+        self.assertNotIn("UniversalKey", {f for row in FIXTURES["public_boundary"]["sequence"] for f in row})
 
-    def test_key_prototype_no_longer_hashes_a_glyph(self):
+    def test_key_prototype_no_longer_hashes_a_ukey(self):
         self.assertEqual(FIXTURES["key"]["prototype"][0], ("PUB", "DELTA", "POEX", "KEY"))
-        refused(self, "[key]", '[key]\ndefinition = "sha256(GLYPH)"')
+        refused(self, "[key]", '[key]\ndefinition = "sha256(UniversalKey)"')
 
-    def test_glyph_envelope_matches_the_code(self):
+    def test_ukey_envelope_matches_the_code(self):
         refused(self, "bytes = 8192", "bytes = 8191")
         refused(self, "sizes = [4, 1, 12, 8159, 16]", "sizes = [4, 1, 12, 8160, 16]")
         refused(self, 'aead = "ChaCha20-Poly1305"', 'aead = "AES-GCM"')
-        refused(self, "published = false  # a GLYPH", "published = true  # a GLYPH")
+        refused(self, "published = false  # a UniversalKey", "published = true  # a UniversalKey")
 
     def test_identity_matches_the_code(self):
         refused(self, "memory_kib = 262144", "memory_kib = 1024")

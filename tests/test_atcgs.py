@@ -160,7 +160,7 @@ class SelectorTests(unittest.TestCase):
             for args in (["bootstrap", "install.cgs"], ["initialise", "../install.cgs"], ["status"],
                          ["view-tree"], ["release", "freeze", "msg", "--dry-run"], ["release", "list"],
                          ["release", "load", "8.5.0"], ["--version"], ["env", "show"],
-                         ["env", "check", "--cgs", "examples/cgs-alpha.cgs"]):
+                         ["env", "check", "--cgs", ".config/cgs-dev-beta.cgs"]):
                 with self.subTest(layer=layer, args=args):
                     self.assertEqual(OpFrontier().accept([layer, *args]), Request(layer, tuple(args)))
         for layer in ("USR", "PUB"):
@@ -354,8 +354,7 @@ class EntryPointTests(unittest.TestCase):
 
     def test_runs_under_pixi_only(self):
         require_pixi({PIXI_ENV: str(ROOT)})
-        require_pixi({PIXI_ENV: str(ROOT / "@cgs")})  # the development manifest
-        for env in ({}, {PIXI_ENV: ""}, {PIXI_ENV: str(ROOT.parent)}, {PIXI_ENV: str(ROOT / "tests")}):
+        for env in ({}, {PIXI_ENV: ""}, {PIXI_ENV: str(ROOT.parent)}, {PIXI_ENV: str(ROOT / "tests")}, {PIXI_ENV: str(ROOT / "@cgs")}):
             with self.subTest(env=env), self.assertRaises(ValueError):
                 require_pixi(env)
         core, modules = fake_core()
@@ -369,8 +368,8 @@ class EntryPointTests(unittest.TestCase):
     def test_env_feature_reaches_cgitsync_unchanged(self):
         core, modules = fake_core(0)
         cli = Cli(self, authorize="DEV")
-        self.assertEqual(cli("DEV", "env", "check", "--cgs", "examples/cgs-alpha.cgs", modules=modules)[0], 0)
-        core.assert_called_once_with(("env", "check", "--cgs", "examples/cgs-alpha.cgs"))
+        self.assertEqual(cli("DEV", "env", "check", "--cgs", ".config/cgs-dev-beta.cgs", modules=modules)[0], 0)
+        core.assert_called_once_with(("env", "check", "--cgs", ".config/cgs-dev-beta.cgs"))
 
     def test_invalid_authorization_grant_fails_closed(self):
         core, modules = fake_core()

@@ -4,7 +4,7 @@
     2  identity journal      UID enrolled and not revoked?
     3  proof of possession   IDSK signs (nonce, UID, Twin, time); checked
     4  access journal        the repos where UID holds the requested role
-    5  open the GLYPH        the ssh keys of those repos, in memory, matched by fingerprint
+    5  open the UniversalKey        the ssh keys of those repos, in memory, matched by fingerprint
     6  ssh-add -t            into a private ssh-agent; no key is ever written to disk
     7  .cgs, cgitsync        git over ssh through that agent only
     8  close                 agent emptied and killed, its directory removed
@@ -23,9 +23,9 @@ import time
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from atcgs.glyph import GlyphError, SshKey, open_glyph
 from atcgs.identity import Identity, verify
 from atcgs.journal import Grant, Register, canonical, fingerprint
+from atcgs.ukey import SshKey, UniversalKeyError, open_universal
 
 DEFAULT_LIFETIME = 3600  # seconds a key stays in the agent, even if close() never runs
 _SOCKET_LIMIT = 90  # Unix socket paths are limited to ~108 bytes
@@ -34,7 +34,7 @@ _SOCKET_LIMIT = 90  # Unix socket paths are limited to ~108 bytes
 # one repo only, and ssh offers the agent's keys in turn: GitHub would accept the first
 # as a deploy key of *another* repo, then refuse the push. So the wrapper reads the repo
 # from git's remote command and offers that repo's key only. -F /dev/null keeps the
-# user's ~/.ssh keys and config out: a dogfooded push must prove the GLYPH's keys.
+# user's ~/.ssh keys and config out: a dogfooded push must prove the UniversalKey's keys.
 SSH_WRAPPER = """#!/bin/sh
 # atCGS session ssh: only the key granted for the repo being reached, nothing from ~/.ssh.
 here=$(dirname "$0")
@@ -91,14 +91,14 @@ def _tool(name: str) -> str:
 class Session:
     """Steps 2 to 8; use it as a context manager."""
 
-    def __init__(self, identity: Identity, register: Register, glyph: bytes, twin: str, layer: str,
+    def __init__(self, identity: Identity, register: Register, ukey: bytes, twin: str, layer: str,
                  lifetime: int = DEFAULT_LIFETIME) -> None:
         if layer not in ("OPX", "DEV", "USR"):
             raise AccessRefused(f"{layer} has no ssh access: PUB needs no session")
         self.identity, self.register, self.twin, self.layer = identity, register, twin, layer
         self.lifetime = lifetime
         self.grants: dict[str, Grant] = {}
-        self._glyph = glyph
+        self._ukey = ukey
         self._dir: Path | None = None
         self._agent: subprocess.Popen[bytes] | None = None
 
@@ -136,13 +136,13 @@ class Session:
         return {repo: g for repo, g in mine.items() if g.role in READS[self.layer]}
 
     def _keys(self) -> list[SshKey]:
-        held = {(k.repo, fingerprint(k.public)): k for k in open_glyph(self.identity, self._glyph)}
-        self._glyph = b""
+        held = {(k.repo, fingerprint(k.public)): k for k in open_universal(self.identity, self._ukey)}
+        self._ukey = b""
         keys = []
         for repo, grant in sorted(self.grants.items()):
             key = held.get((repo, grant.fingerprint))
             if key is None:
-                raise GlyphError(f"the GLYPH holds no key for {repo} matching the granted one")
+                raise UniversalKeyError(f"the UniversalKey holds no key for {repo} matching the granted one")
             keys.append(key)
         return keys
 
@@ -231,4 +231,4 @@ class Session:
         if self._dir is not None:
             shutil.rmtree(self._dir, ignore_errors=True)
             self._dir = None
-        self._glyph = b""
+        self._ukey = b""

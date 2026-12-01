@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "atcgs"
+version = "1.14.0"  # SemVer 2.0.0; must equal atcgs.__version__ and pixi.toml
+description = "atCGS: the gate of an Operating Space synchronised by ComplexGitSync"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Nicolas Flipo" }]
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=44",
+    "complexgitsync @ git+https://github.com/flipoyo/ComplexGitSync.git@HT-BETA",
+]
+
+[project.urls]
+Repository = "https://github.com/flipoyo/atCGS"
+Issues = "https://github.com/flipoyo/atCGS/issues"
+
+# The one command. `pixi run cgs ...` runs the same entry point.
+[project.scripts]
+cgs = "atcgs.__main__:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # ComplexGitSync is installed from git, on HT-BETA
+
+[tool.hatch.build.targets.wheel]
+packages = ["atcgs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

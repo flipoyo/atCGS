@@ -47,7 +47,7 @@ class Project(unittest.TestCase):
         self.published = self.dir / "published.jsonl"
         self.env = {
             "ATCGS_KDF_PROFILE": "test", "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(),
-            "ATCGS_GLYPHS": str(self.dir / "glyphs"), "ATCGS_IDENTITIES": str(self.published),
+            "ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_IDENTITIES": str(self.published),
         }
         for name in ("ATCGS_REGISTER", "CGSHOME"):
             self.env[name] = ""
@@ -192,15 +192,15 @@ class GateTests(Project):
         with mock.patch.dict(os.environ, {"CGSHOME": str(self.project)}), \
                 self.answers("alice", "alice passphrase"), self.assertRaises(AccessRefused) as caught:
             cmd.login("DEV", ("MOLONARI", "status"))
-        self.assertIn("no GLYPH", str(caught.exception))  # past the CGSHOME check
+        self.assertIn("no UniversalKey", str(caught.exception))  # past the CGSHOME check
 
     @unittest.skipUnless(shutil.which("ssh-agent") and shutil.which("ssh-add"), "needs ssh-agent")
     def test_a_bare_login_writes_where_it_was_typed_never_into_atcgs(self):
         self.master(ALICE)
         key = cmd.SshKey.generate("github:flipoyo/MOLONARI1D", "DEV")
-        glyph = cmd.glyph_path(ALICE.uid)
-        glyph.parent.mkdir(parents=True)
-        glyph.write_bytes(cmd.reseal(ALICE, None, [key]))
+        ukey = cmd.universal_path(ALICE.uid)
+        ukey.parent.mkdir(parents=True)
+        ukey.write_bytes(cmd.reseal(ALICE, None, [key]))
         reg = self.project_register()
         cmd.sync_identities(reg)
         reg.grant(OPX, ALICE.uid, key.repo, "DEV", key.public)
@@ -246,7 +246,7 @@ class PublishTests(unittest.TestCase):
         git(self.root / ".omniscience", "remote", "set-url", "origin", self.url)
         self.env = {
             "ATCGS_KDF_PROFILE": "test", "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(),
-            "ATCGS_GLYPHS": str(self.dir / "glyphs"), "ATCGS_REGISTER": str(self.dir / "register"),
+            "ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_REGISTER": str(self.dir / "register"),
         }
         patch = mock.patch.dict(os.environ, self.env)
         patch.start()
@@ -334,7 +334,7 @@ class PromoteTests(unittest.TestCase):
         git(self.repo, "commit", "-qm", "b")
         git(self.repo, "push", "-q", "origin", "dev")
         env = {"ATCGS_KDF_PROFILE": "test", "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(),
-               "ATCGS_GLYPHS": str(self.dir / "glyphs"), "ATCGS_REGISTER": str(self.dir / "register")}
+               "ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_REGISTER": str(self.dir / "register")}
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -448,11 +448,11 @@ class ReadGrantTests(unittest.TestCase):
                      cmd.SshKey.generate("github:flipoyo/atCGS", "USR")]
         for key in self.keys:
             self.reg.grant(OPX, ALICE.uid, key.repo, key.role, key.public)
-        self.glyph = cmd.reseal(ALICE, None, self.keys)
+        self.ukey = cmd.reseal(ALICE, None, self.keys)
 
     def session(self, layer):
         from atcgs.session import Session
-        return Session(ALICE, self.reg, self.glyph, "MOLO-HRDW", layer)
+        return Session(ALICE, self.reg, self.ukey, "MOLO-HRDW", layer)
 
     def test_a_dev_session_holds_its_dev_and_usr_keys(self):
         with self.session("DEV") as s:

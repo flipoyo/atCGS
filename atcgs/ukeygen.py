@@ -1,13 +1,13 @@
-"""`generate-glyph`: get a working GLYPH back, from a copy or by regenerating the keys.
+"""`generate-ukey`: get a working UniversalKey back, from a copy or by regenerating the keys.
 
-    --from PATH   take a GLYPH you still have (a file, or a folder holding it): it must open with this
+    --from PATH   take a UniversalKey you still have (a file, or a folder holding it): it must open with this
                   login and password. Nothing is regenerated.
-    (default)     keep the keys the GLYPH still has that match a grant, and make new keys for the others.
+    (default)     keep the keys the UniversalKey still has that match a grant, and make new keys for the others.
                   The new keys reach the registers and GitHub (the atCGS OPX), or go into a request file
                   for the Owner's `admit` (anyone else).
 
-The private keys exist nowhere but in the GLYPH: the registers and GitHub hold public halves only. A lost
-GLYPH is therefore replaced, never recovered. A repository that is no longer on GitHub gets no key.
+The private keys exist nowhere but in the UniversalKey: the registers and GitHub hold public halves only. A lost
+UniversalKey is therefore replaced, never recovered. A repository that is no longer on GitHub gets no key.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ from typing import Callable, Sequence
 
 from atcgs import PRIVATE, credential, onboard
 from atcgs import commands as cmd
-from atcgs.glyph import GlyphError, SshKey, level_of, open_glyph, seal
 from atcgs.identity import Identity
 from atcgs.journal import Register, fingerprint, ssh_public
 from atcgs.session import repo_path
+from atcgs.ukey import SshKey, UniversalKeyError, level_of, open_universal, seal
 
 confirm: Callable[[str], str] = input  # replaced in tests only
 
@@ -36,7 +36,7 @@ class Need:
     repo: str
     role: str
     grants: dict[str, str] = field(default_factory=dict)  # tree label -> the ssh key granted there
-    key: SshKey | None = None  # the key that will serve: one the GLYPH has, or a new one
+    key: SshKey | None = None  # the key that will serve: one the UniversalKey has, or a new one
     new: bool = False
     gone: bool = False  # the repository is no longer on GitHub
 
@@ -65,19 +65,19 @@ def _stale(need: Need) -> dict[str, str]:
 
 
 def adopt(identity: Identity, source: Path, target: Path) -> dict[str, object]:
-    """`--from`: take an existing GLYPH. It must open with this login and password; the old one is kept aside."""
+    """`--from`: take an existing UniversalKey. It must open with this login and password; the old one is kept aside."""
     source = Path(source).expanduser()
-    candidates = sorted(source.glob("*.glyph")) if source.is_dir() else [source]
+    candidates = sorted(source.glob("*.ukey")) if source.is_dir() else [source]
     for candidate in candidates:
         try:
-            keys = open_glyph(identity, candidate.read_bytes())
-        except (GlyphError, OSError):
+            keys = open_universal(identity, candidate.read_bytes())
+        except (UniversalKeyError, OSError):
             continue
         if target.exists() and target.read_bytes() != candidate.read_bytes():
             target.replace(target.with_name(f"{target.name}.{datetime.datetime.now():%Y%m%d%H%M%S}.bak"))
         cmd._write_private(target, candidate.read_bytes())
-        return {"adopted": str(candidate), "glyph": str(target), "keys": len(keys)}
-    raise GlyphError(f"no GLYPH at {source} opens with this login and password")
+        return {"adopted": str(candidate), "ukey": str(target), "keys": len(keys)}
+    raise UniversalKeyError(f"no UniversalKey at {source} opens with this login and password")
 
 
 def _plan(identity: Identity, keys: Sequence[SshKey], trees: Sequence[tuple[str, Path]], gh: onboard.GitHub | None,
@@ -99,7 +99,7 @@ def _rows(needs: Sequence[Need]) -> list[dict[str, object]]:
              "trees": sorted(_stale(n)) if not n.gone else sorted(n.grants)} for n in needs]
 
 
-def _apply_opx(identity: Identity, glyph: bytes, needs: Sequence[Need], trees: dict[str, Path],
+def _apply_opx(identity: Identity, ukey: bytes, needs: Sequence[Need], trees: dict[str, Path],
                gh: onboard.GitHub, steps: list[dict[str, str]]) -> None:
     """Registers, then GitHub, then the pushes, then the old deploy keys. Repeatable."""
     todo = [n for n in needs if not n.gone and _stale(n)]
@@ -125,8 +125,8 @@ def _apply_opx(identity: Identity, glyph: bytes, needs: Sequence[Need], trees: d
     for label in sorted({label for n in todo for label in _stale(n)} | {label for n in gone for label in n.grants}):  # 3.
         try:
             with onboard.in_tree(trees[label]):
-                status, detail = onboard.push_register(label, identity, glyph,
-                                                       f"atcgs generate-glyph: {identity.uid[:12]}")
+                status, detail = onboard.push_register(label, identity, ukey,
+                                                       f"atcgs generate-ukey: {identity.uid[:12]}")
         except (PermissionError, RuntimeError, ValueError) as exc:  # e.g. no OPX grant left in that tree
             status, detail = "failed", str(exc)
         steps.append({"step": "push", "tree": label, "detail": f"{status}: {detail}"})
@@ -150,35 +150,35 @@ def _parse(args: Sequence[str]) -> tuple[Path | None, Path | None, list[Path], b
             source, out = (value, out) if word == "--from" else (source, value if word == "--out" else out)
             extra += [value] if word == "--tree" else []
         else:
-            raise ValueError("generate-glyph [--from PATH] [--tree PATH]... [--out FILE] [--plan]")
+            raise ValueError("generate-ukey [--from PATH] [--tree PATH]... [--out FILE] [--plan]")
     return source, out, extra, plan_only
 
 
-def _install_glyph(me: Identity, target: Path, needs: Sequence[Need], old: Sequence[SshKey]) -> tuple[bytes, int]:
-    """Seal the serving keys, plus the old keys no grant names, and write it; the old GLYPH is kept aside."""
+def _install_ukey(me: Identity, target: Path, needs: Sequence[Need], old: Sequence[SshKey]) -> tuple[bytes, int]:
+    """Seal the serving keys, plus the old keys no grant names, and write it; the old UniversalKey is kept aside."""
     served = {(repo_path(n.repo), n.role): n.key for n in needs if n.key is not None}
     unique = {id(k): k for k in served.values()}.values()
     gone = {(repo_path(n.repo), n.role) for n in needs if n.gone}
     kept = [k for k in old if (repo_path(k.repo), k.role) not in served and (repo_path(k.repo), k.role) not in gone]
     previous = level_of(target.read_bytes()) if target.exists() else 0
-    glyph = seal(me, [*unique, *kept], min_level=previous)  # it grows, it never shrinks
+    ukey = seal(me, [*unique, *kept], min_level=previous)  # it grows, it never shrinks
     if target.exists():
         shutil.copy2(target, target.with_name(f"{target.name}.{datetime.datetime.now():%Y%m%d%H%M%S}.bak"))
-    cmd._write_private(target, glyph)
-    return glyph, len(served)
+    cmd._write_private(target, ukey)
+    return ukey, len(served)
 
 
 def _request_file(me: Identity, work: Sequence[Need], out: Path | None) -> Path:
     """For anyone but the atCGS OPX: the new public keys, for the Owner's `admit`."""
     doc = {"uid": me.uid, "pub": cmd._b64(me.pub), "proof": cmd._b64(me.sign(cmd.enrol_statement(me.pub))),
            "keys": [{"repo": n.key.repo, "role": n.role, "ssh": n.key.public} for n in work if n.key]}  # type: ignore[union-attr]
-    out = out or Path.home() / f"glyph-request-{me.uid[:8]}.json"
+    out = out or Path.home() / f"ukey-request-{me.uid[:8]}.json"
     out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return out
 
 
 def run(layer: str, args: tuple[str, ...], gh: onboard.GitHub | None = None) -> dict[str, object]:
-    """`generate-glyph [--from PATH] [--tree PATH]... [--out FILE] [--plan]`."""
+    """`generate-ukey [--from PATH] [--tree PATH]... [--out FILE] [--plan]`."""
     source, out, extra, plan_only = _parse(args)
     return regenerate(cmd.ask_identity(layer), source, out, [(p.name, p) for p in extra] or None, plan_only, gh)
 
@@ -186,19 +186,19 @@ def run(layer: str, args: tuple[str, ...], gh: onboard.GitHub | None = None) -> 
 def regenerate(me: Identity, source: Path | None = None, out: Path | None = None,
                trees: Sequence[tuple[str, Path]] | None = None, plan_only: bool = False,
                gh: onboard.GitHub | None = None, assume_yes: bool = False) -> dict[str, object]:
-    """Get *me* a working GLYPH: take the copy at *source*, or keep and regenerate. *me* is already derived."""
-    target = cmd.glyph_path(me.uid)
+    """Get *me* a working UniversalKey: take the copy at *source*, or keep and regenerate. *me* is already derived."""
+    target = cmd.universal_path(me.uid)
     if source is not None:
         return adopt(me, source, target)
-    # never overwrite a GLYPH this login cannot open: it may be someone else's (open_glyph raises)
-    keys = open_glyph(me, target.read_bytes()) if target.exists() else []
+    # never overwrite a UniversalKey this login cannot open: it may be someone else's (open_universal raises)
+    keys = open_universal(me, target.read_bytes()) if target.exists() else []
     trees = list(trees or credential.discover())
     pinned = me.pub == cmd.opx_pub()
     gh = gh or (onboard.GitHub() if pinned else None)
     if gh is not None:
         gh.check()
     needs = _plan(me, keys, trees, gh, pinned)
-    table: dict[str, object] = {"uid": me.uid, "glyph": str(target), "pinned": pinned, "plan": _rows(needs)}
+    table: dict[str, object] = {"uid": me.uid, "ukey": str(target), "pinned": pinned, "plan": _rows(needs)}
     work = [n for n in needs if not n.gone and (n.new or _stale(n))]
     if plan_only or not (work or any(n.gone for n in needs)):
         return {**table, "applied": False, "reason": "plan only" if plan_only else "nothing to regenerate"}
@@ -206,10 +206,10 @@ def regenerate(me: Identity, source: Path | None = None, out: Path | None = None
         print(json.dumps(table, indent=2, ensure_ascii=False))
         if confirm("Apply this plan? (y/N) ").strip().lower() not in ("y", "yes"):
             return {**table, "applied": False, "reason": "declined"}
-    glyph, count = _install_glyph(me, target, needs, keys)
-    steps: list[dict[str, str]] = [{"step": "glyph", "tree": "-", "detail": f"{count} key(s) in {target}"}]
+    ukey, count = _install_ukey(me, target, needs, keys)
+    steps: list[dict[str, str]] = [{"step": "ukey", "tree": "-", "detail": f"{count} key(s) in {target}"}]
     if pinned:
-        _apply_opx(me, glyph, needs, dict(trees), gh, steps)  # type: ignore[arg-type]
+        _apply_opx(me, ukey, needs, dict(trees), gh, steps)  # type: ignore[arg-type]
     else:
         path = _request_file(me, work, out)
         steps.append({"step": "request", "tree": "-", "detail": f"{path}: send it to the Owner, who runs `OPX admit`"})

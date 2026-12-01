@@ -22,7 +22,6 @@ from typing import Callable, Mapping
 from ComplexGitSync.orchestre.op_levels import LEVELS
 
 from atcgs import PRIVATE, REGISTER_ENV, ROOT, Authorization, Request, Unauthorized, pin
-from atcgs.glyph import SshKey, reseal
 from atcgs.identity import Identity, derive
 from atcgs.journal import (
     ROLES,
@@ -35,9 +34,11 @@ from atcgs.journal import (
     ssh_public,
 )
 from atcgs.session import AccessRefused, Session, repo_path
+from atcgs.ukey import SshKey, reseal
 
 OPX_PUB_ENV = "ATCGS_OPX_PUB"  # overrides the pin, for the lab and the tests
-GLYPHS_ENV = "ATCGS_GLYPHS"  # where a user's GLYPHs live; default ~/.cgs/.glyph
+UNIVERSAL_KEY_DIR_ENV = "ATCGS_UKEYS"  # where a user's UniversalKeys live; default ~/.cgs/.ukey
+LEGACY_DIR_ENV = "ATCGS_GLYPHS"  # the place before 1.14.0 (~/.cgs/.glyph), read once to move the file
 PROJECT_ENV = "ATCGS_PROJECT"  # act on this project tree from the workspace (OPX onboard); never a user input
 # A level's 4-bit code is its PoE vector over (NAME, NODE, EDGE, OP), from ComplexGitSync:
 # OPX 0000, DEV 1000, USR 1100, PUB 1111. OPX is POE.
@@ -131,9 +132,28 @@ def sync_identities(reg: Register, env: Mapping[str, str] | None = None) -> int:
     return len(source) - len(local)
 
 
-def glyph_path(uid: str, env: Mapping[str, str] | None = None) -> Path:
-    base = _env(env).get(GLYPHS_ENV)
-    return (Path(base) if base else Path.home() / ".cgs" / ".glyph") / f"{uid}.glyph"
+def universal_path(uid: str, env: Mapping[str, str] | None = None) -> Path:
+    """`~/.cgs/.ukey/<uid>.ukey`, or `$ATCGS_UKEYS/<uid>.ukey`: the file genkey (sshKeyGen) uses too.
+
+    A UniversalKey that atCGS < 1.14.0 left at its old place is moved here once, its bytes unchanged.
+    """
+    environ = _env(env)
+    base = environ.get(UNIVERSAL_KEY_DIR_ENV)
+    path = (Path(base) if base else Path.home() / ".cgs" / ".ukey") / f"{uid}.ukey"
+    # the old place pairs with the new one: $ATCGS_GLYPHS with $ATCGS_UKEYS, ~/.cgs/.glyph with ~/.cgs/.ukey
+    old = environ.get(LEGACY_DIR_ENV) or (None if base else str(Path.home() / ".cgs" / ".glyph"))
+    if old:
+        _move_legacy(path, Path(old) / f"{uid}.glyph")
+    return path
+
+
+def _move_legacy(path: Path, old: Path) -> None:
+    """Move the file of atCGS < 1.14.0 (`~/.cgs/.glyph/<uid>.glyph`, `$ATCGS_GLYPHS`) to *path*, once."""
+    if path.exists() or not old.is_file():
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.replace(old, path)  # same bytes, same mode; the old place is left empty
+    print(f"@cgs: your UniversalKey moved from {old} to {path}", file=sys.stderr)
 
 
 def ask_identity(who: str, confirm: bool = False) -> Identity:
@@ -201,12 +221,12 @@ def request_registration(layer: str, args: tuple[str, ...], env: Mapping[str, st
     wanted = registration.asked_pairs(ask, ROOT / "examples")
     me = ask_identity(layer, confirm=True)
     keys = [SshKey.generate(repo, role) for repo, role in wanted]
-    path = glyph_path(me.uid, env)
+    path = universal_path(me.uid, env)
     _write_private(path, reseal(me, path.read_bytes() if path.exists() else None, keys))
     proof = me.sign(enrol_statement(me.pub))
     listed = [{"repo": k.repo, "role": k.role, "ssh": k.public} for k in keys]
     out.write_text(registration.render(name, me.uid, me.pub, proof, ask, listed), encoding="utf-8")
-    return {"uid": me.uid, "glyph": str(path), "registration": str(out), "ask": ask,
+    return {"uid": me.uid, "ukey": str(path), "registration": str(out), "ask": ask,
             "keys": [{"repo": k["repo"], "role": k["role"], "fingerprint": fingerprint(k["ssh"])} for k in listed],
             "next": f"send {out} to the Owner, unchanged, and tell them your uid by another channel"}
 
@@ -220,12 +240,12 @@ def request(layer: str, args: tuple[str, ...], env: Mapping[str, str] | None = N
             raise ValueError(f"a role is one of {', '.join(ROLES)}, not {role!r}")
     me = ask_identity(layer, confirm=True)
     keys = [SshKey.generate(repo, role) for repo, role in pairs]
-    path = glyph_path(me.uid, env)
+    path = universal_path(me.uid, env)
     _write_private(path, reseal(me, path.read_bytes() if path.exists() else None, keys))
     listed = [{"repo": k.repo, "role": k.role, "ssh": k.public} for k in keys]
     doc = {"uid": me.uid, "pub": _b64(me.pub), "proof": _b64(me.sign(enrol_statement(me.pub))), "keys": listed}
     out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    return {"uid": me.uid, "glyph": str(path), "request": str(out),
+    return {"uid": me.uid, "ukey": str(path), "request": str(out),
             "keys": [{"repo": k["repo"], "role": k["role"], "fingerprint": fingerprint(k["ssh"])} for k in listed]}
 
 
@@ -248,7 +268,7 @@ def admit_doc(reg: Register, opx: Identity, doc: Mapping[str, object], env: Mapp
         elif (held.role, held.ssh) != (key["role"], ssh_public(key["ssh"])):
             if held.role != key["role"]:
                 raise JournalError(f"{key['repo']}: already granted as {held.role}; revoke it first to change the role")
-            reg.rekey(opx, uid, key["repo"], key["role"], key["ssh"])  # same role, a new key: a regenerated GLYPH
+            reg.rekey(opx, uid, key["repo"], key["role"], key["ssh"])  # same role, a new key: a regenerated UniversalKey
         granted.append({"repo": key["repo"], "role": key["role"], "fingerprint": fingerprint(key["ssh"])})
     return granted
 
@@ -297,11 +317,11 @@ def _promote(session: Session, args: tuple[str, ...], env: Mapping[str, str] | N
     """Fast-forward branch TO of one repository of this tree to FROM, on its remote, through the session.
 
     cgitsync moves a whole tree, and moves ComplexGitSync behind a gate only on `<project>_<branch>`;
-    promoting a branch (CGS-ALPHA -> main) is one repository's affair. Only a fast-forward is pushed:
+    promoting a branch (HT-BETA -> main) is one repository's affair. Only a fast-forward is pushed:
     anything else is refused, never forced. The push uses the session's key for that repository.
     """
     if len(args) != 3:
-        raise ValueError("promote takes DIR FROM TO, e.g. promote ComplexGitSync CGS-ALPHA main")
+        raise ValueError("promote takes DIR FROM TO, e.g. promote atCGS HT-BETA main")
     where, source, target = args
     base = project_root(env).resolve()
     repo = (base / where).resolve()
@@ -340,7 +360,7 @@ def tests_before_push(root: Path, env: Mapping[str, str] | None = None) -> None:
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "tests"], cwd=root, capture_output=True, text=True)
     if done.returncode:
         tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-6:])
-        raise ValueError(f"push refused: the tests of atCGS fail on CGS-ALPHA (ATCGS_SKIP_TESTS=1 skips this)\n{tail}")
+        raise ValueError(f"push refused: the tests of atCGS fail on HT-BETA (ATCGS_SKIP_TESTS=1 skips this)\n{tail}")
 
 
 def login(layer: str, args: tuple[str, ...], env: Mapping[str, str] | None = None) -> dict[str, object]:
@@ -350,9 +370,9 @@ def login(layer: str, args: tuple[str, ...], env: Mapping[str, str] | None = Non
         # cgitsync obeys CGSHOME: it would act on another tree than the one this register rules.
         raise AccessRefused(f"CGSHOME ({home}) is not the project this register belongs to ({project_root(env)})")
     me = ask_identity(layer)
-    path = glyph_path(me.uid, env)
+    path = universal_path(me.uid, env)
     if not path.exists():
-        raise AccessRefused("no GLYPH for this login/password on this machine")
+        raise AccessRefused("no UniversalKey for this login/password on this machine")
     reg = register(env)
     sync_identities(reg, env)
     with Session(me, reg, path.read_bytes(), twin, layer) as session:
@@ -376,8 +396,8 @@ def login(layer: str, args: tuple[str, ...], env: Mapping[str, str] | None = Non
             result["promote"] = _promote(session, op[1:], env)
             op = ()
         if op == ("bootstrap",):
-            # There is no level file any more: the workspace is examples/cgs-alpha.cgs, installed by `OPX init`.
-            raise ValueError("a bare bootstrap needs a file: pixi run cgs OPX login TWIN bootstrap examples/cgs-alpha.cgs TWIN")
+            # There is no level file any more: the workspace is .config/cgs-dev-beta.cgs, installed by `OPX init`.
+            raise ValueError("a bare bootstrap needs a file: pixi run cgs OPX login TWIN bootstrap .config/cgs-dev-beta.cgs TWIN")
         if op:
             cgitsync = shutil.which("cgitsync")
             if cgitsync is None:
@@ -414,9 +434,9 @@ def publish(authorization: Authorization, env: Mapping[str, str] | None = None,
     entries = reg.identity.entries()
     reg.verify_identities(entries)
     head = hashlib.sha256(canonical(entries[-1])).hexdigest()
-    path = glyph_path(opx.uid, env)
+    path = universal_path(opx.uid, env)
     if not path.exists():
-        raise AccessRefused("no GLYPH for this login/password on this machine")
+        raise AccessRefused("no UniversalKey for this login/password on this machine")
     omniscience = project_root(env) / ".omniscience"
     if not (omniscience / ".git").exists():
         raise ValueError(f"no {omniscience} checkout to publish through")
@@ -461,11 +481,11 @@ def user_credential(layer: str, args: tuple[str, ...], env: Mapping[str, str] | 
         else:
             raise ValueError("user-credential [--json] [--probe] [--tree PATH]...")
     me = ask_identity(layer)
-    path = glyph_path(me.uid, env)
+    path = universal_path(me.uid, env)
     trees = [(p.name, p) for p in extra] if extra else credential.discover()
     report = credential.collect(me, path.read_bytes() if path.exists() else None, trees, opx_pub(env),
                                 credential.probe_github if "--probe" in flags else None)
-    report["glyph"]["path"] = str(path)  # type: ignore[index]
+    report["ukey"]["path"] = str(path)  # type: ignore[index]
     if "--json" in flags:
         return {**report, "__exit__": 0 if report["ok"] else 1}
     return {"__text__": credential.render(report), "__exit__": 0 if report["ok"] else 1}
@@ -498,9 +518,9 @@ def dispatch(req: Request, authorization: Authorization) -> dict[str, object]:
         return publish(authorization)
     if verb == "user-credential":
         return user_credential(req.layer, args)
-    if verb == "generate-glyph":
-        from atcgs import glyphgen
-        return glyphgen.run(req.layer, args)
+    if verb == "generate-ukey":
+        from atcgs import ukeygen
+        return ukeygen.run(req.layer, args)
     if verb == "intake":
         from atcgs import registration
         return registration.intake(_folder(REGISTRATION_ENV, "registration", args[:1]), _folder(INTAKE_ENV, "intake"),

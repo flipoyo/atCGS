@@ -1,6 +1,6 @@
 # TUTO 1 — Operate a new project: who does what
 
-**atCGS 1.13.2-alpha, 2026-11-09.** Example: the MOLONARI hardware twin, `MOLO-HRDW`. Parts A and B
+**atCGS 1.14.0, 2026-11-09.** Example: the MOLONARI hardware twin, `MOLO-HRDW`. Parts A and B
 ran on 2026-11-05; Part C is covered by tests only. Explanations are in
 [REFERENCE § 11](operator/REFERENCE.md#11-operating-a-project-the-details-behind-tuto-1).
 
@@ -39,7 +39,7 @@ OPX command on this machine (it is not a password).
 ## A — Owner: become atCGS OPX (any machine, run again = no change)
 
 ```bash
-git clone --branch CGS-ALPHA https://github.com/flipoyo/atCGS.git ~/atCGS
+git clone --branch HT-BETA https://github.com/flipoyo/atCGS.git ~/atCGS
 cd ~/atCGS && pixi install
 pixi run gh auth login                                  # once per machine, the repositories' owner account
 ATCGS_AUTHORIZE=OPX pixi run cgs OPX init --plan        # writes nothing
@@ -47,7 +47,7 @@ ATCGS_AUTHORIZE=OPX pixi run cgs OPX init               # login, password, then 
 pixi run cgs OPX user-credential                        # every row must read ok
 ```
 
-Choose the login and password as in C2. Lost GLYPH, verdicts other than `ok`: REFERENCE § 11.
+Choose the login and password as in C2. Lost UniversalKey, verdicts other than `ok`: REFERENCE § 11.
 
 ## B — Owner: open a project
 
@@ -75,7 +75,7 @@ ATCGS_AUTHORIZE=OPX pixi run cgs OPX init MOLO-HRDW --plan
 ATCGS_AUTHORIZE=OPX pixi run cgs OPX init MOLO-HRDW      # one password, one y
 ```
 
-It bootstraps the project tree when there is none, grants you OPX on each repository, reuses your GLYPH
+It bootstraps the project tree when there is none, grants you OPX on each repository, reuses your UniversalKey
 keys, installs the new deploy keys and pushes the project register. Needs Part A first.
 
 ## C — Register a newcomer
@@ -85,7 +85,7 @@ Example: Bruno, DEV on MOLO-HRDW.
 ### C1. Newcomer: get atCGS
 
 ```bash
-git clone --branch CGS-ALPHA https://github.com/flipoyo/atCGS.git ~/atCGS
+git clone --branch HT-BETA https://github.com/flipoyo/atCGS.git ~/atCGS
 cd ~/atCGS && pixi install
 ```
 
@@ -172,14 +172,14 @@ Then delete their deploy keys on GitHub (`gh api repos/flipoyo/<repo>/keys`, the
 |---|---|
 | `OPX requires explicit owner authorization` | put `ATCGS_AUTHORIZE=OPX` in front |
 | `gh … is not on PATH` / `gh is not logged in` | `pixi install` / `pixi run gh auth login` (A) |
-| `no GLYPH for this login on this machine` at `OPX init PROJECT` | Part A first |
+| `no UniversalKey for this login on this machine` at `OPX init PROJECT` | Part A first |
 | `Permission denied (publickey)` at `bootstrap` | the https prefix of Part D |
 | `Permission denied (publickey)` at `login` | Owner: read the report, run `OPX onboard` again |
 | `the plan has N problem(s)` | fix what it printed, run again |
 | `no person is confirmed` | set `confirmed = true` (C4) |
 | `the registration file changed since intake` | `OPX intake`, confirm again |
 | `this UID holds no DEV grant` | check level, password, or that C5 was done |
-| `no GLYPH …`, `the GLYPH holds no key` | `pixi run cgs <ROLE> user-credential` |
+| `no UniversalKey …`, `the UniversalKey holds no key` | `pixi run cgs <ROLE> user-credential` |
 | `… is done in the master register` | run it from the workspace, not a project gate |
 | `enrolling a new identity is done in the master register` at `admit` | `OPX login <PROJECT> pull`, then `admit` |
 | `DEV may not run 'tag' through login` | not your level (table E) |

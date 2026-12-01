@@ -1,4 +1,4 @@
-# atCGS — ComplexGraphSync 1.13.2-alpha
+# atCGS — ComplexGraphSync 1.14.0
 
 **atCGS is the gate of an Operating Space synchronised by ComplexGitSync.** You give it
 a login and a password; it recognises who you are, which profile you hold, and which
@@ -9,7 +9,7 @@ runs ComplexGitSync (`cgitsync`) for you, with exactly those rights and nothing 
 way a decorator wraps a function. The command is the same; who may run it, and with
 which keys, is decided by the gate.
 
-Status: **alpha, working prototype.** Everything shown here was run on 2026-11-05 on
+Status: **beta, working prototype.** Everything shown here was run on 2026-11-05 on
 the real MOLONARI repositories. What is not built yet is listed in the
 [reference](TUTOS/operator/REFERENCE.md#8-not-implemented-yet).
 
@@ -79,7 +79,7 @@ USR: it lets you run that twin, not admit people. See [TUTO 1](TUTOS/TUTO_1_OPER
 knows who you are. But you have no right on a twin until the operator grants it *in that
 twin's register*. Being a DEV on MOLO-HRDW gives you nothing on MOLO-DATA.
 
-Your ssh keys, one per repository, are sealed in your **GLYPH**, an 8 KiB file only your
+Your ssh keys, one per repository, are sealed in your **UniversalKey**, an 8 KiB file only your
 login and password open. atCGS loads them into a private ssh-agent for one command and
 kills it afterwards; it never uses `~/.ssh`.
 
@@ -89,7 +89,7 @@ You need [Pixi](https://pixi.sh) and git. The repositories are public: anyone re
 only atCGS keys write. Everything is `pixi run cgs …`.
 
 ```bash
-git clone --branch CGS-ALPHA https://github.com/flipoyo/atCGS.git ~/atCGS
+git clone --branch HT-BETA https://github.com/flipoyo/atCGS.git ~/atCGS
 cd ~/atCGS
 pixi install
 pixi run cgs --help
@@ -106,9 +106,17 @@ Two tutorials:
 
 ## 5. For operators and developers
 
-- **[Reference](TUTOS/operator/REFERENCE.md)**: levels, selectors, sessions, journals, GLYPH,
+- **[Reference](TUTOS/operator/REFERENCE.md)**: levels, selectors, sessions, journals, UniversalKey,
   what is not built, repository layout.
 
-Developing atCGS itself happens in a workspace where `./ComplexGitSync` is checked out
-next to it. There, `pixi run cgs` uses that live checkout (`@cgs/pixi.toml`); everywhere
-else it uses the pinned ComplexGitSync. See the [reference](TUTOS/operator/REFERENCE.md#1-development-quick-start).
+- **[CHANGELOG](CHANGELOG.md)**: what each release changed.
+
+atCGS is the Python package `atcgs` (command `cgs`), on `HT-BETA`, in SemVer. It runs the
+ComplexGitSync its `pixi.lock` pins, everywhere. Developing atCGS itself happens in its
+workspace, `.config/cgs-dev-beta.cgs`; see the [reference](TUTOS/operator/REFERENCE.md#1-development-quick-start).
+
+## LLM assistance
+
+Parts of this project were written with the help of large language models, used as a paid
+service under the author's direction. They are acknowledged here rather than credited as
+co-authors on commits, merges or pull requests.

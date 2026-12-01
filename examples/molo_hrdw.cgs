@@ -10,7 +10,7 @@ repos = [
     { repository = "github:flipoyo/MOLONARI-hardware", relative_path = ".", default_branch = "CGS-MOLO", fallback_branch = "main", nested_config = "disabled" },
 
     # the gate: atCGS, read-only; its pixi.toml pins ComplexGitSync
-    { repository = "github:flipoyo/atCGS", relative_path = ".atcgs", default_branch = "CGS-ALPHA", fallback_branch = "CGS-ALPHA", nested_config = "disabled", private = true },
+    { repository = "github:flipoyo/atCGS", relative_path = ".atcgs", default_branch = "HT-BETA", fallback_branch = "HT-BETA", nested_config = "disabled", private = true },
     # this twin's memory, its state-space, and its register (.cgitsync/.memory/.register)
     { repository = "github:flipoyo/.memory", relative_path = ".cgitsync/.memory", fallback_branch = "main", private = true, writable = true, nested_config = "disabled" },
     # the identities OPX publishes, read-only

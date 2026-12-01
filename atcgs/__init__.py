@@ -21,16 +21,15 @@ from typing import Callable, Mapping, Sequence
 from ComplexGitSync.orchestre.op_levels import LEVELS
 
 # Inner SemVer 2.0.0 of ComplexGraphSync/@cgs: the single source of truth that
-# pixi.toml, spec/contracts.toml and the docs must match.
-# The ALPHA stage is the `-alpha` prerelease; it is not the CGS-ALPHA engine pin.
-__version__ = "1.13.2-alpha"
+# pyproject.toml, pixi.toml, spec/contracts.toml and the docs must match.
+__version__ = "1.14.0"
 SYSTEM = f"ComplexGraphSync {__version__}"
 
 # PRIME G is an ontology, not an alternate implementation of CGS invariants.
 PRIME_G: tuple[str, ...] = ("NAME", "NODE", "EDGE", "OP*")
 
 # The four levels are ComplexGitSync's (LinkAtCGS, op_levels), not atCGS's: one definition,
-# used by both sides of the OpFrontier on CGS-ALPHA. The only executable @cgs selectors.
+# used by both sides of the OpFrontier on HT-BETA. The only executable @cgs selectors.
 PRIME_CGS: tuple[str, ...] = tuple(LEVELS)
 
 # (source_artifact, source_layer, destination_layer, destination_artifact).
@@ -68,7 +67,7 @@ PUBLIC, PRIVATE = ".omniscience", ".cgitsync"
 MOUNT_POLICY: Mapping[str, str] = {PUBLIC: "PUBLIC", PRIVATE: "PRIVATE"}
 PRIVATE_LAYERS = frozenset({"OPX", "DEV"})
 
-# Existing CGS-ALPHA verbs, reachable only behind an authorized OPX/DEV selector.
+# Existing ComplexGitSync verbs, reachable only behind an authorized OPX/DEV selector.
 # `env show|check` is cgitsync's environment feature: @cgs and cgitsync share one
 # Pixi environment, so its observation and drift check apply to both.
 CORE_OPERATIONS = frozenset(
@@ -76,7 +75,7 @@ CORE_OPERATIONS = frozenset(
 )
 CORE_RELEASE = frozenset({("release", "freeze"), ("release", "list"), ("release", "load")})
 ROLE_NAMES = ("OPX", "DEV", "USR")
-IDENTITY_VERBS = frozenset({"init", "request", "enrol", "admit", "revoke", "login", "publish", "intake", "onboard", "user-credential", "generate-glyph"})
+IDENTITY_VERBS = frozenset({"init", "request", "enrol", "admit", "revoke", "login", "publish", "intake", "onboard", "user-credential", "generate-ukey"})
 # The cgitsync commands `<LAYER> login TWIN <op ...>` may run, by level: the everyday
 # loop, so atCGS is developed through @cgs (Dogfooding). The keys a level gets decide
 # what the remote accepts; this list only keeps a level to the commands it needs.
@@ -111,13 +110,13 @@ USAGE = """usage: @cgs {OPX,DEV,USR,PUB} [argument ...]
   Identity and access (ATCGS_REGISTER; logins and passwords are asked, never passed):
   OPX init                     enrol OPX itself, with the key pinned in spec/contracts.toml
   <layer> request OUT REPO ROLE [REPO ROLE ...]
-                               new ssh keys, sealed in your GLYPH; OUT is the request for OPX
+                               new ssh keys, sealed in your UniversalKey; OUT is the request for OPX
   <layer> request --register PROJECT=ROLE [--register ...] [--name NAME] OUT.toml
                                the same for whole projects; OUT.toml is the registration file for the Owner
   <layer> user-credential [--json] [--probe] [--tree PATH]
-                               your uid, your GLYPH, every register that knows you, a verdict per repository
-  <layer> generate-glyph [--from PATH] [--tree PATH]... [--out FILE] [--plan]
-                               get a GLYPH back: take a copy you still have, or regenerate the keys
+                               your uid, your UniversalKey, every register that knows you, a verdict per repository
+  <layer> generate-ukey [--from PATH] [--tree PATH]... [--out FILE] [--plan]
+                               get a UniversalKey back: take a copy you still have, or regenerate the keys
   OPX intake [FOLDER]          build the day's list from the registration files (no password)
   OPX onboard LIST [--plan]    enrol, publish, admit, install deploy keys, push the registers: one run
   OPX enrol REQUEST            enrol the requester only (master register); no grant
@@ -257,7 +256,7 @@ def _identity_request(layer: str, args: Sequence[str]) -> bool:
         return _request_arity(rest)
     if verb == "user-credential":
         return layer in ROLE_NAMES and _flags_ok(rest, ("--json", "--probe"), ("--tree",))
-    if verb == "generate-glyph":
+    if verb == "generate-ukey":
         return layer in ROLE_NAMES and _flags_ok(rest, ("--plan",), ("--from", "--out", "--tree"))
     if verb == "login":
         return layer in LOGIN_OPS and len(rest) >= 1 and (len(rest) == 1 or rest[1] in LOGIN_OPS[layer])
@@ -455,13 +454,12 @@ def main(request: Request) -> int:
     return cgitsync_main(request.args)
 
 
-# The two manifests of this repository: atCGS as installed (pinned ComplexGitSync), and
-# @cgs, the development Operating Space with ./ComplexGitSync live.
-MANIFEST_ROOTS = (ROOT, ROOT / "@cgs")
+# The one manifest of this repository: atCGS, with ComplexGitSync pinned on HT-BETA.
+MANIFEST_ROOTS = (ROOT,)
 
 
 def require_pixi(env: Mapping[str, str] | None = None) -> None:
-    """Refuse to run outside this repository's Pixi environments (root, or @cgs)."""
+    """Refuse to run outside this repository's Pixi environment."""
     root = (os.environ if env is None else env).get(PIXI_ENV, "")
     if not root or Path(root).resolve() not in MANIFEST_ROOTS:
         raise ValueError(f"run under Pixi only: pixi run cgs ... from {ROOT.name}")

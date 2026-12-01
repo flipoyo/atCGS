@@ -1,4 +1,4 @@
-"""IdentityJournals M1-M4: identity key, journals, GLYPH, session and @cgs verbs (REFERENCE.md § 6)."""
+"""IdentityJournals M1-M4: identity key, journals, UniversalKey, session and @cgs verbs (REFERENCE.md § 6)."""
 
 import base64
 import io
@@ -13,10 +13,18 @@ from unittest import mock
 
 from atcgs import OpFrontier, run
 from atcgs import commands as cmd
-from atcgs.glyph import GLYPH_BYTES, GlyphError, SshKey, open_glyph, reseal, seal, to_pbm
 from atcgs.identity import Identity, derive
 from atcgs.journal import JournalError, Register, enrol_statement, fingerprint
 from atcgs.session import AccessRefused, Session
+from atcgs.ukey import (
+    UNIVERSAL_KEY_BYTES,
+    SshKey,
+    UniversalKeyError,
+    open_universal,
+    reseal,
+    seal,
+    to_pbm,
+)
 
 REPO, OTHER = "github:flipoyo/demo", "github:flipoyo/other"
 HAS_AGENT = bool(shutil.which("ssh-agent") and shutil.which("ssh-add"))
@@ -173,46 +181,46 @@ class JournalTests(Lab):
             self.assertNotIn(secret, text)
 
 
-class GlyphTests(unittest.TestCase):
+class UniversalKeyTests(unittest.TestCase):
     def setUp(self):
         self.keys = [SshKey.generate(REPO, "DEV"), SshKey.generate(OTHER, "USR")]
 
     def test_round_trip_and_size(self):
-        glyph = seal(ALICE, self.keys)
-        self.assertEqual(len(glyph), GLYPH_BYTES)
-        self.assertEqual([k.private for k in open_glyph(ALICE, glyph)], [k.private for k in self.keys])
+        ukey = seal(ALICE, self.keys)
+        self.assertEqual(len(ukey), UNIVERSAL_KEY_BYTES)
+        self.assertEqual([k.private for k in open_universal(ALICE, ukey)], [k.private for k in self.keys])
 
     def test_every_single_bit_flip_is_refused(self):
-        glyph = seal(ALICE, self.keys)
-        for position in (0, 4, 5, 16, 17, 4000, GLYPH_BYTES - 1):
-            bad = bytearray(glyph)
+        ukey = seal(ALICE, self.keys)
+        for position in (0, 4, 5, 16, 17, 4000, UNIVERSAL_KEY_BYTES - 1):
+            bad = bytearray(ukey)
             bad[position] ^= 1
-            with self.subTest(position=position), self.assertRaises(GlyphError):
-                open_glyph(ALICE, bytes(bad))
+            with self.subTest(position=position), self.assertRaises(UniversalKeyError):
+                open_universal(ALICE, bytes(bad))
 
     def test_wrong_password_refused(self):
-        with self.assertRaises(GlyphError):
-            open_glyph(ident("alice", "wrong"), seal(ALICE, self.keys))
+        with self.assertRaises(UniversalKeyError):
+            open_universal(ident("alice", "wrong"), seal(ALICE, self.keys))
 
     def test_fresh_nonce(self):
         self.assertNotEqual(seal(ALICE, self.keys), seal(ALICE, self.keys))
 
-    def test_the_glyph_grows_by_four_when_the_keys_no_longer_fit(self):
-        from atcgs import glyph as g
+    def test_the_ukey_grows_by_four_when_the_keys_no_longer_fit(self):
+        from atcgs import ukey as g
 
         small = [SshKey.generate(f"github:o/r{i}", "DEV") for i in range(15)]
-        self.assertEqual(len(seal(ALICE, small)), g.glyph_bytes(0))  # 8 KiB, as before
+        self.assertEqual(len(seal(ALICE, small)), g.universal_bytes(0))  # 8 KiB, as before
         more = [*small, *(SshKey.generate(f"github:o/x{i}", "DEV") for i in range(10))]
         sealed = seal(ALICE, more)
-        self.assertEqual(len(sealed), g.glyph_bytes(1))  # 32 KiB
-        self.assertEqual(len(open_glyph(ALICE, sealed)), 25)
+        self.assertEqual(len(sealed), g.universal_bytes(1))  # 32 KiB
+        self.assertEqual(len(open_universal(ALICE, sealed)), 25)
         many = [*more, *(SshKey.generate(f"github:o/y{i}", "DEV") for i in range(60))]
-        self.assertEqual(len(seal(ALICE, many)), g.glyph_bytes(2))  # 128 KiB
-        self.assertEqual(g.glyph_bytes(1), 4 * g.GLYPH_BYTES)
+        self.assertEqual(len(seal(ALICE, many)), g.universal_bytes(2))  # 128 KiB
+        self.assertEqual(g.universal_bytes(1), 4 * g.UNIVERSAL_KEY_BYTES)
         self.assertEqual((g.side(0), g.side(1), g.side(2)), (256, 512, 1024))
 
-    def test_a_glyph_never_shrinks_and_an_old_one_opens_unchanged(self):
-        from atcgs import glyph as g
+    def test_a_ukey_never_shrinks_and_an_old_one_opens_unchanged(self):
+        from atcgs import ukey as g
 
         many = [SshKey.generate(f"github:o/r{i}", "DEV") for i in range(25)]
         big = seal(ALICE, many)
@@ -220,30 +228,30 @@ class GlyphTests(unittest.TestCase):
         self.assertEqual(len(again), len(big))
         self.assertEqual(len(reseal(ALICE, big, [SshKey.generate("github:o/z", "USR")])), len(big))
         old = seal(ALICE, self.keys)  # the format of 2026-11-05
-        self.assertEqual((len(old), len(open_glyph(ALICE, reseal(ALICE, old, [])))), (g.GLYPH_BYTES, 2))
+        self.assertEqual((len(old), len(open_universal(ALICE, reseal(ALICE, old, [])))), (g.UNIVERSAL_KEY_BYTES, 2))
 
     def test_a_file_of_no_level_is_refused_and_a_grown_one_resists_a_bit_flip(self):
-        from atcgs import glyph as g
+        from atcgs import ukey as g
 
-        glyph = seal(ALICE, [SshKey.generate(f"github:o/r{i}", "DEV") for i in range(25)])
-        with self.assertRaises(GlyphError):
-            open_glyph(ALICE, glyph[:-1])  # truncated
-        with self.assertRaises(GlyphError):
-            open_glyph(ALICE, glyph + b"\0")
-        bad = bytearray(glyph)
-        bad[g.glyph_bytes(1) - 1] ^= 1
-        with self.assertRaises(GlyphError):
-            open_glyph(ALICE, bytes(bad))
-        self.assertTrue(to_pbm(glyph).startswith(b"P4\n512 512\n"))
+        ukey = seal(ALICE, [SshKey.generate(f"github:o/r{i}", "DEV") for i in range(25)])
+        with self.assertRaises(UniversalKeyError):
+            open_universal(ALICE, ukey[:-1])  # truncated
+        with self.assertRaises(UniversalKeyError):
+            open_universal(ALICE, ukey + b"\0")
+        bad = bytearray(ukey)
+        bad[g.universal_bytes(1) - 1] ^= 1
+        with self.assertRaises(UniversalKeyError):
+            open_universal(ALICE, bytes(bad))
+        self.assertTrue(to_pbm(ukey).startswith(b"P4\n512 512\n"))
 
     def test_reseal_adds(self):
-        glyph = reseal(ALICE, seal(ALICE, self.keys[:1]), self.keys[1:])
-        self.assertEqual(len(open_glyph(ALICE, glyph)), 2)
+        ukey = reseal(ALICE, seal(ALICE, self.keys[:1]), self.keys[1:])
+        self.assertEqual(len(open_universal(ALICE, ukey)), 2)
 
     def test_no_secret_in_repr_and_pbm(self):
         self.assertNotIn("PRIVATE", repr(self.keys[0]))
         pbm = to_pbm(seal(ALICE, self.keys))
-        self.assertEqual((pbm[:11], len(pbm)), (b"P4\n256 256\n", 11 + GLYPH_BYTES))
+        self.assertEqual((pbm[:11], len(pbm)), (b"P4\n256 256\n", 11 + UNIVERSAL_KEY_BYTES))
 
 
 @unittest.skipUnless(HAS_AGENT, "ssh-agent and ssh-add are needed")
@@ -253,14 +261,14 @@ class SessionTests(Lab):
         self.enrol(ALICE)
         self.dev = self.grant(ALICE, REPO, "DEV")
         self.usr = self.grant(ALICE, OTHER, "USR")
-        self.glyph = seal(ALICE, [self.dev, self.usr])
+        self.ukey = seal(ALICE, [self.dev, self.usr])
 
     def test_loads_its_role_and_the_read_only_usr_grants(self):
         # A DEV also reads what it may read (USR, read-only deploy keys); a USR never gets a DEV key.
-        with Session(ALICE, self.reg, self.glyph, "demo", "USR") as s:
+        with Session(ALICE, self.reg, self.ukey, "demo", "USR") as s:
             self.assertEqual(s.loaded(), [fingerprint(self.usr.public)])
             self.assertNotIn(REPO, s.cgs())
-        with Session(ALICE, self.reg, self.glyph, "demo", "DEV") as s:
+        with Session(ALICE, self.reg, self.ukey, "demo", "DEV") as s:
             self.assertEqual(sorted(s.loaded()), sorted([fingerprint(self.dev.public), fingerprint(self.usr.public)]))
             self.assertIn(REPO, s.cgs())
             self.assertIn(OTHER, s.cgs())
@@ -270,7 +278,7 @@ class SessionTests(Lab):
 
     def test_agent_is_gone_after_an_exception(self):
         with self.assertRaises(RuntimeError):
-            with Session(ALICE, self.reg, self.glyph, "demo", "USR") as s:
+            with Session(ALICE, self.reg, self.ukey, "demo", "USR") as s:
                 socket = Path(s.env()["SSH_AUTH_SOCK"])
                 raise RuntimeError("boom")
         self.assertFalse(socket.parent.exists())
@@ -278,31 +286,31 @@ class SessionTests(Lab):
 
     def test_refusals(self):
         cases = {
-            "unknown": (ident("alice", "wrong"), self.glyph, "DEV", AccessRefused),
-            "no grant": (ALICE, self.glyph, "OPX", AccessRefused),
-            "glyph without the key": (ALICE, seal(ALICE, [self.usr]), "DEV", GlyphError),
-            "altered glyph": (ALICE, bytes([self.glyph[0] ^ 1]) + self.glyph[1:], "DEV", GlyphError),
+            "unknown": (ident("alice", "wrong"), self.ukey, "DEV", AccessRefused),
+            "no grant": (ALICE, self.ukey, "OPX", AccessRefused),
+            "ukey without the key": (ALICE, seal(ALICE, [self.usr]), "DEV", UniversalKeyError),
+            "altered ukey": (ALICE, bytes([self.ukey[0] ^ 1]) + self.ukey[1:], "DEV", UniversalKeyError),
         }
-        for name, (who, glyph, layer, error) in cases.items():
+        for name, (who, ukey, layer, error) in cases.items():
             with self.subTest(case=name), self.assertRaises(error):
-                with Session(who, self.reg, glyph, "demo", layer):
+                with Session(who, self.reg, ukey, "demo", layer):
                     pass
 
     def test_cgs_is_valid_for_cgitsync(self):
         from ComplexGitSync.tree.cgs_format import CgsDocument
 
-        with Session(ALICE, self.reg, self.glyph, "demo", "DEV") as s:
+        with Session(ALICE, self.reg, self.ukey, "demo", "DEV") as s:
             path = s.write_cgs(self.dir)
         CgsDocument.from_toml(path).validate()
         self.assertNotIn(ALICE.uid, path.read_text())
 
     def test_subprocess_gets_the_agent_and_no_identity(self):
-        with Session(ALICE, self.reg, self.glyph, "demo", "DEV") as s:
+        with Session(ALICE, self.reg, self.ukey, "demo", "DEV") as s:
             env = s.env({"PATH": os.environ["PATH"], "SSH_AGENT_PID": "1", "GIT_SSH": "x"})
         self.assertEqual(set(env), {"PATH", "SSH_AUTH_SOCK", "GIT_SSH_COMMAND"})
 
     def test_the_session_ssh_maps_each_repo_to_its_public_key_only(self):
-        with Session(ALICE, self.reg, self.glyph, "demo", "USR") as s:
+        with Session(ALICE, self.reg, self.ukey, "demo", "USR") as s:
             wrapper = Path(s.env()["GIT_SSH_COMMAND"])
             self.assertTrue(os.access(wrapper, os.X_OK))
             self.assertIn("-F /dev/null", wrapper.read_text())
@@ -386,7 +394,7 @@ class CommandTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.env = {
             "ATCGS_KDF_PROFILE": "test", "ATCGS_REGISTER": str(self.dir / "register"),
-            "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(), "ATCGS_GLYPHS": str(self.dir / "glyphs"),
+            "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(), "ATCGS_UKEYS": str(self.dir / "ukeys"),
             "ATCGS_AUTHORIZE": "OPX", "INIT_CWD": str(self.dir),
         }
         cwd = os.getcwd()
@@ -439,6 +447,52 @@ class CommandTests(unittest.TestCase):
         code, _, err = self.cgs(["alice", "one", "two"], "DEV", "request", "req.json", REPO, "DEV")
         self.assertEqual(code, 2)
         self.assertNotIn("one", err.replace("one of", ""))
+
+
+class UniversalKeyPlaceTests(unittest.TestCase):
+    """~/.cgs/.ukey/<uid>.ukey and ATCGS_UKEYS, as genkey (sshKeyGen 1.0.0); the old place is moved once."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def test_the_place_is_the_one_genkey_uses(self):
+        with mock.patch.dict(os.environ, {"HOME": str(self.dir)}, clear=False):
+            os.environ.pop("ATCGS_UKEYS", None)
+            os.environ.pop("ATCGS_GLYPHS", None)
+            self.assertEqual(cmd.universal_path("u1"), self.dir / ".cgs" / ".ukey" / "u1.ukey")
+        self.assertEqual(cmd.universal_path("u1", {"ATCGS_UKEYS": str(self.dir / "k")}), self.dir / "k" / "u1.ukey")
+
+    def test_a_file_at_the_old_place_is_moved_once_with_its_bytes(self):
+        old = self.dir / "glyphs" / "u1.glyph"
+        old.parent.mkdir()
+        old.write_bytes(b"sealed bytes")
+        env = {"ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_GLYPHS": str(old.parent)}
+        with redirect_stderr(io.StringIO()) as err:
+            path = cmd.universal_path("u1", env)
+        self.assertEqual((path.read_bytes(), old.exists()), (b"sealed bytes", False))
+        self.assertIn("moved", err.getvalue())
+        old.write_bytes(b"another file")  # the new place wins: never overwritten
+        self.assertEqual(cmd.universal_path("u1", env).read_bytes(), b"sealed bytes")
+        self.assertTrue(old.exists())
+
+    def test_a_set_ukey_folder_never_reaches_the_home_one(self):
+        home = self.dir / "home"
+        (home / ".cgs" / ".glyph").mkdir(parents=True)
+        (home / ".cgs" / ".glyph" / "u1.glyph").write_bytes(b"real")
+        with mock.patch.object(Path, "home", return_value=home):
+            path = cmd.universal_path("u1", {"ATCGS_UKEYS": str(self.dir / "ukeys")})
+        self.assertFalse(path.exists())
+        self.assertTrue((home / ".cgs" / ".glyph" / "u1.glyph").exists())
+
+    def test_a_file_sealed_by_genkey_opens(self):
+        me = derive("me@x.org", "correct horse battery staple 42", profile="test")
+        data = (Path(__file__).parent / "fixtures" / "genkey-0.4.3.ukey").read_bytes()
+        self.assertEqual(len(data), UNIVERSAL_KEY_BYTES)
+        keys = open_universal(me, data)
+        self.assertEqual(len(keys), 2)
+        self.assertIn("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBw+IKxwX4zPlmUI7QccTY3Mq8KFJwHDEhC2kyuUysVM",
+                      {key.public for key in keys})
 
 
 if __name__ == "__main__":

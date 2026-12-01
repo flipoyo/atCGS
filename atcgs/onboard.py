@@ -84,7 +84,7 @@ class GitHub:
 
     def key_ids(self, repo: str) -> dict[str, str]:
         """key material -> deploy key id, for the repositories you administer."""
-        out = self._run("api", f"repos/{repo_path(repo)}/keys", "--paginate", "--jq", '.[] | "\(.id) \(.key)"')
+        out = self._run("api", f"repos/{repo_path(repo)}/keys", "--paginate", "--jq", r'.[] | "\(.id) \(.key)"')
         return {" ".join(line.split()[1:3]): line.split()[0] for line in out.splitlines() if line.strip()}
 
     def remove(self, repo: str, key_id: str) -> None:
@@ -263,7 +263,7 @@ def build_plan(list_path: Path, gh: GitHub, examples: Path) -> Plan:
         plan.problems.append("onboard runs in the workspace (the master register), not in a project's gate")
         return plan
     if (branch := credential.retired_branch(cmd.project_root())) is not None:
-        plan.problems.append(f"this workspace is on the retired level branch {branch}: its register lags behind the "
+        plan.problems.append(f"this workspace is on the retired branch {branch}: its register lags behind the "
                              "master; install a new one with `pixi run cgs OPX init`")
         return plan
     try:
@@ -332,11 +332,11 @@ def _master_phase(plan: Plan, authorization: Authorization, opx: Identity, resul
               str(out.get("reason", f"{out.get('lines')} line(s)")))
 
 
-def _admit_phase(plan: Plan, project: str, opx: Identity, glyph: bytes, results: Results) -> None:
+def _admit_phase(plan: Plan, project: str, opx: Identity, ukey: bytes, results: Results) -> None:
     """Pull the published identities into the project tree, then grant each person there."""
     with in_tree(plan.trees[project]):
         reg = cmd.register()
-        with Session(opx, reg, glyph, project, "OPX") as session:
+        with Session(opx, reg, ukey, project, "OPX") as session:
             cmd._git(session, "pull", "--ff-only", cwd=cmd.project_root() / ".omniscience")
             for entry in (e for e in plan.entries if project in e.grant):
                 cmd.admit_doc(reg, opx, entry.reg.request_doc(), keys=_keys_of(entry, project))  # type: ignore[arg-type]
@@ -357,10 +357,10 @@ def _install_key(entry: Entry, project: str, key: dict[str, str], gh: GitHub, re
     return True
 
 
-def push_register(project: str, opx: Identity, glyph: bytes, message: str) -> tuple[str, str]:
+def push_register(project: str, opx: Identity, ukey: bytes, message: str) -> tuple[str, str]:
     """In the current tree: commit the register alone and push the memory branch. Never --all."""
     memory = cmd.project_root() / PRIVATE / ".memory"
-    with Session(opx, cmd.register(), glyph, project, "OPX") as session:
+    with Session(opx, cmd.register(), ukey, project, "OPX") as session:
         cmd._git(session, "add", ".register", cwd=memory)
         if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=memory).returncode == 0:
             return "skipped", "register already pushed"
@@ -369,11 +369,11 @@ def push_register(project: str, opx: Identity, glyph: bytes, message: str) -> tu
         return "done", str(memory)
 
 
-def _push_phase(plan: Plan, project: str, opx: Identity, glyph: bytes, results: Results) -> None:
+def _push_phase(plan: Plan, project: str, opx: Identity, ukey: bytes, results: Results) -> None:
     """Commit the register alone and push the memory branch. Never --all."""
     people = sum(project in e.grant for e in plan.entries)
     with in_tree(plan.trees[project]):
-        status, detail = push_register(project, opx, glyph, f"atcgs onboard {plan.date.isoformat()}: {people} person(s)")
+        status, detail = push_register(project, opx, ukey, f"atcgs onboard {plan.date.isoformat()}: {people} person(s)")
     _step(results, "-", project, "push", status, detail)
 
 
@@ -404,23 +404,23 @@ def _finish(plan: Plan, failed: set[str], results: Results, examples: Path) -> d
 def check_owner(plan: Plan, opx: Identity) -> bytes:
     """Before creating anyone, verify the Owner's own credentials on the trees this run uses.
 
-    The GLYPH must exist and, for the memory and omniscience of the master and of each project tree,
-    every grant must have its key in it. Returns the GLYPH bytes.
+    The UniversalKey must exist and, for the memory and omniscience of the master and of each project tree,
+    every grant must have its key in it. Returns the UniversalKey bytes.
     """
-    path = cmd.glyph_path(opx.uid)
+    path = cmd.universal_path(opx.uid)
     if not path.exists():
-        raise AccessRefused(f"no GLYPH for this OPX login/password on this machine ({path}): "
+        raise AccessRefused(f"no UniversalKey for this OPX login/password on this machine ({path}): "
                             "run `pixi run cgs OPX user-credential`")
-    glyph = path.read_bytes()
+    ukey = path.read_bytes()
     with in_tree(None):
         trees = [("master", cmd.project_root()), *plan.trees.items()]
-    report = credential.collect(opx, glyph, trees, cmd.opx_pub())
+    report = credential.collect(opx, ukey, trees, cmd.opx_pub())
     needed = [r for r in report["rows"] if r["granted_in"] and r["repo"].rsplit("/", 1)[-1] in (".memory", "omniscience")]  # type: ignore[attr-defined]
     bad = [f"{r['repo']} {r['role']}: {r['verdict']}" for r in needed if r["verdict"] != "ok"]
     if bad:
         raise AccessRefused("your own credentials are not in order, nothing was done: " + "; ".join(bad)
                             + " (run `pixi run cgs OPX user-credential`)")
-    return glyph
+    return ukey
 
 
 def run(authorization: Authorization, list_path: Path, plan_only: bool = False,
@@ -437,13 +437,13 @@ def run(authorization: Authorization, list_path: Path, plan_only: bool = False,
         return plan.table()
     print(json.dumps(plan.table(), indent=2, ensure_ascii=False))
     opx = cmd._opx(cmd.register(), None)
-    glyph = check_owner(plan, opx)
+    ukey = check_owner(plan, opx)
     if confirm("Apply this plan? (y/N) ").strip().lower() not in ("y", "yes"):
         return {"applied": False, **plan.table()}
     results, failed = [], set()
     _master_phase(plan, authorization, opx, results)
     ready = [p for p in plan.projects()
-             if _guarded(results, "-", p, "admit", lambda p=p: _admit_phase(plan, p, opx, glyph, results))]
+             if _guarded(results, "-", p, "admit", lambda p=p: _admit_phase(plan, p, opx, ukey, results))]
     failed |= {e.uid for p in plan.projects() if p not in ready for e in plan.entries if p in e.grant}
     for entry in plan.entries:
         for project in (p for p in entry.pairs if p in ready):
@@ -451,6 +451,6 @@ def run(authorization: Authorization, list_path: Path, plan_only: bool = False,
                 if key["repo"].startswith("github:") and not _install_key(entry, project, key, gh, results):
                     failed.add(entry.uid)
     for project in ready:
-        if not _guarded(results, "-", project, "push", lambda p=project: _push_phase(plan, p, opx, glyph, results)):
+        if not _guarded(results, "-", project, "push", lambda p=project: _push_phase(plan, p, opx, ukey, results)):
             failed |= {e.uid for e in plan.entries if project in e.grant}
     return _finish(plan, failed, results, examples)

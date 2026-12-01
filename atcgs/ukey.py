@@ -1,15 +1,15 @@
-"""The GLYPH, the cover of a user's ssh keys (REFERENCE.md § 6).
+"""The UniversalKey, the cover of a user's ssh keys (REFERENCE.md § 6).
 
-    GLYPH = "CGSG" | version (1) | nonce (12) | ChaCha20-Poly1305(key, plaintext) | tag (16)
+    UniversalKey = "CGSG" | version (1) | nonce (12) | ChaCha20-Poly1305(key, plaintext) | tag (16)
           = 4 + 1 + 12 + 8 159 + 16 = 8 192 bytes = 256 x 256 bits           (level 0)
 
 The size grows by a factor 4 when the keys no longer fit: level 1 is 32 KiB (512 x 512 bits), level 2 is
-128 KiB (1024 x 1024). The format is the same at every level; the level is read from the file length. A GLYPH
+128 KiB (1024 x 1024). The format is the same at every level; the level is read from the file length. A UniversalKey
 never shrinks, and its size tells the level, never the number of keys.
 
 The key is HKDF(IDSEED), so only the user's login and password open it. The
 plaintext is a length-prefixed JSON list of (repo, role, OpenSSH private key),
-zero-padded to a fixed size: the GLYPH never tells how many keys it holds.
+zero-padded to a fixed size: the UniversalKey never tells how many keys it holds.
 """
 
 from __future__ import annotations
@@ -34,38 +34,38 @@ from cryptography.hazmat.primitives.serialization import (
 from atcgs.identity import Identity
 
 SIDE = 256  # level 0
-GLYPH_BYTES = SIDE * SIDE // 8  # 8 192
+UNIVERSAL_KEY_BYTES = SIDE * SIDE // 8  # 8 192
 GROWTH = 4  # each level holds 4 times as many bytes as the one before
 MAX_LEVEL = 4  # 2 MiB: about 4 500 keys
 MAGIC, VERSION = b"CGSG", 1
 NONCE, TAG = 12, 16
 HEADER = len(MAGIC) + 1 + NONCE  # 17
-PLAINTEXT = GLYPH_BYTES - HEADER - TAG  # 8 159, level 0
+PLAINTEXT = UNIVERSAL_KEY_BYTES - HEADER - TAG  # 8 159, level 0
 _LENGTH = struct.Struct(">I")
 
 
-def glyph_bytes(level: int = 0) -> int:
-    return GLYPH_BYTES * GROWTH**level
+def universal_bytes(level: int = 0) -> int:
+    return UNIVERSAL_KEY_BYTES * GROWTH**level
 
 
 def plaintext_bytes(level: int = 0) -> int:
-    return glyph_bytes(level) - HEADER - TAG
+    return universal_bytes(level) - HEADER - TAG
 
 
 def side(level: int = 0) -> int:
     return SIDE * 2**level
 
 
-def level_of(glyph: bytes) -> int:
-    """The level a GLYPH's length names; GlyphError for any other length."""
+def level_of(ukey: bytes) -> int:
+    """The level a UniversalKey's length names; UniversalKeyError for any other length."""
     for level in range(MAX_LEVEL + 1):
-        if len(glyph) == glyph_bytes(level):
+        if len(ukey) == universal_bytes(level):
             return level
-    raise GlyphError("not a GLYPH: wrong size, magic or version")
+    raise UniversalKeyError("not a UniversalKey: wrong size, magic or version")
 
 
-class GlyphError(ValueError):
-    """The GLYPH does not open, or the keys do not fit in it."""
+class UniversalKeyError(ValueError):
+    """The UniversalKey does not open, or the keys do not fit in it."""
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -95,7 +95,7 @@ def _payload(keys: Sequence[SshKey]) -> bytes:
 
 
 def usage(keys: Sequence[SshKey], level: int = 0) -> tuple[int, int]:
-    """(bytes used, bytes available at the level the keys need, at least *level*): how full a GLYPH is."""
+    """(bytes used, bytes available at the level the keys need, at least *level*): how full a UniversalKey is."""
     used = _LENGTH.size + len(_payload(keys))
     level = max(level, _fit(used))
     return used, plaintext_bytes(level)
@@ -106,13 +106,13 @@ def _fit(used: int) -> int:
     for level in range(MAX_LEVEL + 1):
         if used <= plaintext_bytes(level):
             return level
-    raise GlyphError(f"these ssh keys do not fit in a GLYPH, even at level {MAX_LEVEL}")
+    raise UniversalKeyError(f"these ssh keys do not fit in a UniversalKey, even at level {MAX_LEVEL}")
 
 
 def seal(identity: Identity, keys: Sequence[SshKey], min_level: int = 0) -> bytes:
-    """Seal the ssh keys into a fresh GLYPH; a new nonce each time.
+    """Seal the ssh keys into a fresh UniversalKey; a new nonce each time.
 
-    The GLYPH has the smallest level the keys fit in, and never less than *min_level*: it grows, it does not shrink.
+    The UniversalKey has the smallest level the keys fit in, and never less than *min_level*: it grows, it does not shrink.
     """
     payload = _payload(keys)
     level = max(min_level, _fit(_LENGTH.size + len(payload)))
@@ -121,32 +121,32 @@ def seal(identity: Identity, keys: Sequence[SshKey], min_level: int = 0) -> byte
     plaintext += bytes(size - len(plaintext))
     nonce = os.urandom(NONCE)
     header = MAGIC + bytes([VERSION]) + nonce
-    glyph = header + ChaCha20Poly1305(identity.glyph_key()).encrypt(nonce, plaintext, header)
-    assert len(glyph) == glyph_bytes(level)
-    return glyph
+    ukey = header + ChaCha20Poly1305(identity.universal_seal_key()).encrypt(nonce, plaintext, header)
+    assert len(ukey) == universal_bytes(level)
+    return ukey
 
 
-def open_glyph(identity: Identity, glyph: bytes) -> list[SshKey]:
-    """Open a GLYPH; a wrong login/password or a single changed bit is refused."""
-    level_of(glyph)  # any level is accepted; the length names it
-    if glyph[:4] != MAGIC or glyph[4] != VERSION:
-        raise GlyphError("not a GLYPH: wrong size, magic or version")
-    header, nonce = glyph[:HEADER], glyph[5:HEADER]
+def open_universal(identity: Identity, ukey: bytes) -> list[SshKey]:
+    """Open a UniversalKey; a wrong login/password or a single changed bit is refused."""
+    level_of(ukey)  # any level is accepted; the length names it
+    if ukey[:4] != MAGIC or ukey[4] != VERSION:
+        raise UniversalKeyError("not a UniversalKey: wrong size, magic or version")
+    header, nonce = ukey[:HEADER], ukey[5:HEADER]
     try:
-        plaintext = ChaCha20Poly1305(identity.glyph_key()).decrypt(nonce, glyph[HEADER:], header)
+        plaintext = ChaCha20Poly1305(identity.universal_seal_key()).decrypt(nonce, ukey[HEADER:], header)
     except InvalidTag:
-        raise GlyphError("the GLYPH does not open: wrong login/password, or the GLYPH was altered") from None
+        raise UniversalKeyError("the UniversalKey does not open: wrong login/password, or the UniversalKey was altered") from None
     (length,) = _LENGTH.unpack_from(plaintext)
     return [SshKey(e["repo"], e["role"], e["private"]) for e in json.loads(plaintext[4:4 + length])]
 
 
-def reseal(identity: Identity, glyph: bytes | None, added: Iterable[SshKey]) -> bytes:
-    """Add keys to an existing GLYPH (or start one) and seal it again."""
-    keys = open_glyph(identity, glyph) if glyph else []
-    return seal(identity, [*keys, *added], min_level=level_of(glyph) if glyph else 0)
+def reseal(identity: Identity, ukey: bytes | None, added: Iterable[SshKey]) -> bytes:
+    """Add keys to an existing UniversalKey (or start one) and seal it again."""
+    keys = open_universal(identity, ukey) if ukey else []
+    return seal(identity, [*keys, *added], min_level=level_of(ukey) if ukey else 0)
 
 
-def to_pbm(glyph: bytes) -> bytes:
-    """The GLYPH as a 256x256 1-bit image (binary PBM), to look at: it is noise."""
-    edge = side(level_of(glyph))
-    return f"P4\n{edge} {edge}\n".encode() + glyph
+def to_pbm(ukey: bytes) -> bytes:
+    """The UniversalKey as a 256x256 1-bit image (binary PBM), to look at: it is noise."""
+    edge = side(level_of(ukey))
+    return f"P4\n{edge} {edge}\n".encode() + ukey

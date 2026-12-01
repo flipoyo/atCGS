@@ -12,7 +12,7 @@ MOLO-HRDW = "DEV"
 [request]                                # what the Owner's `admit` needs
 pub   = "…base64…"                       # your public key
 proof = "…base64…"                       # proof that you hold the private key
-keys  = [                                # one ssh public key per repository and role; the private halves stay in your GLYPH
+keys  = [                                # one ssh public key per repository and role; the private halves stay in your UniversalKey
   { repo = "github:flipoyo/MOLONARI-hardware", role = "DEV", ssh = "ssh-ed25519 AAAA…" },
   { repo = "github:flipoyo/.memory", role = "DEV", ssh = "ssh-ed25519 AAAA…" },
   { repo = "github:flipoyo/atCGS", role = "USR", ssh = "ssh-ed25519 AAAA…" },

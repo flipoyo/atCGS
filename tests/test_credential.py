@@ -10,15 +10,15 @@ from unittest import mock
 import atcgs.commands as cmd
 import atcgs.onboard as onboard
 from atcgs import OpFrontier, credential
-from atcgs.glyph import seal
 from atcgs.session import AccessRefused
+from atcgs.ukey import seal
 from tests.test_onboard import BOB, CHLOE, REPO, Setup
 from tests.test_project_register import AUTH, OPX
 
 
 class CredentialTests(Setup):
-    def collect(self, glyph="owner", **kw):
-        data = cmd.glyph_path(OPX.uid).read_bytes() if glyph == "owner" else glyph
+    def collect(self, ukey="owner", **kw):
+        data = cmd.universal_path(OPX.uid).read_bytes() if ukey == "owner" else ukey
         trees = [("master", self.ws), ("TEST-PROJ", self.tree)]
         return credential.collect(OPX, data, trees, OPX.pub, **kw)
 
@@ -30,34 +30,34 @@ class CredentialTests(Setup):
         self.assertTrue(report["ok"] and report["pinned"])
         self.assertEqual(self.verdicts(report), {("omniscience", "OPX"): "ok", (".memory", "OPX"): "ok",
                                                  ("omniscience", "USR"): "ok"})
-        self.assertEqual(report["glyph"]["status"], "ok")
-        self.assertEqual(report["glyph"]["keys"], 3)
+        self.assertEqual(report["ukey"]["status"], "ok")
+        self.assertEqual(report["ukey"]["keys"], 3)
         self.assertEqual([r["identity"] for r in report["registers"]], ["enrolled", "enrolled"])
         self.assertEqual(next(r for r in report["rows"] if r["role"] == "USR")["granted_in"], ["TEST-PROJ"])
 
-    def test_a_missing_glyph_leaves_every_grant_without_a_key(self):
-        report = self.collect(glyph=None)
-        self.assertEqual(report["glyph"]["status"], "MISSING")
+    def test_a_missing_ukey_leaves_every_grant_without_a_key(self):
+        report = self.collect(ukey=None)
+        self.assertEqual(report["ukey"]["status"], "MISSING")
         self.assertEqual(set(self.verdicts(report).values()), {"no key"})
         self.assertFalse(report["ok"])
         self.assertIn("MISSING", credential.render(report))
 
-    def test_another_login_does_not_open_the_glyph(self):
+    def test_another_login_does_not_open_the_ukey(self):
         other = cmd.reseal(BOB, None, [cmd.SshKey.generate(REPO.format("x"), "DEV")])
-        report = self.collect(glyph=other)
-        self.assertTrue(report["glyph"]["status"].startswith("unreadable"))
+        report = self.collect(ukey=other)
+        self.assertTrue(report["ukey"]["status"].startswith("unreadable"))
         self.assertEqual(set(self.verdicts(report).values()), {"no key"})
 
     def test_a_key_that_was_never_admitted_is_an_orphan(self):
-        glyph = cmd.glyph_path(OPX.uid)
-        glyph.write_bytes(cmd.reseal(OPX, glyph.read_bytes(), [cmd.SshKey.generate(REPO.format("lib"), "DEV")]))
+        ukey = cmd.universal_path(OPX.uid)
+        ukey.write_bytes(cmd.reseal(OPX, ukey.read_bytes(), [cmd.SshKey.generate(REPO.format("lib"), "DEV")]))
         report = self.collect()
         self.assertEqual(self.verdicts(report)[("lib", "DEV")], "not admitted")
         self.assertTrue(report["ok"])  # an orphan is reported, it does not fail the credentials
 
-    def test_a_grant_whose_key_is_not_in_the_glyph_is_no_key(self):
+    def test_a_grant_whose_key_is_not_in_the_ukey_is_no_key(self):
         reg = credential.Register(self.tree / ".cgitsync" / ".memory" / ".register", OPX.pub)
-        stranger = cmd.SshKey.generate(REPO.format("lib"), "DEV")  # granted, but never sealed in this GLYPH
+        stranger = cmd.SshKey.generate(REPO.format("lib"), "DEV")  # granted, but never sealed in this UniversalKey
         reg.grant(OPX, OPX.uid, stranger.repo, "DEV", stranger.public)
         report = self.collect()
         self.assertEqual(self.verdicts(report)[("lib", "DEV")], "no key")
@@ -68,11 +68,11 @@ class CredentialTests(Setup):
         reg = credential.Register(self.tree / ".cgitsync" / ".memory" / ".register", OPX.pub)
         reg.enrol(OPX, BOB.pub, BOB.sign(cmd.enrol_statement(BOB.pub)))
         reg.grant(OPX, BOB.uid, key.repo, "DEV", key.public)
-        glyph = seal(BOB, [key])
-        self.assertEqual(self.verdicts(credential.collect(BOB, glyph, [("TEST-PROJ", self.tree)], OPX.pub)),
+        ukey = seal(BOB, [key])
+        self.assertEqual(self.verdicts(credential.collect(BOB, ukey, [("TEST-PROJ", self.tree)], OPX.pub)),
                          {("lib", "DEV"): "ok"})
         reg.revoke_identity(OPX, BOB.uid, "left")
-        report = credential.collect(BOB, glyph, [("TEST-PROJ", self.tree)], OPX.pub)
+        report = credential.collect(BOB, ukey, [("TEST-PROJ", self.tree)], OPX.pub)
         self.assertEqual(report["registers"][0]["identity"], "revoked")
         self.assertEqual(self.verdicts(report), {("lib", "DEV"): "revoked"})
 
@@ -81,7 +81,7 @@ class CredentialTests(Setup):
         self.assertEqual((report["registers"][0]["identity"], report["rows"]), ("unknown", []))
 
     def test_github_refusal_is_a_verdict_of_its_own(self):
-        report = self.collect(probe=lambda tree, identity, glyph: {("flipoyo/omniscience", "USR")})
+        report = self.collect(probe=lambda tree, identity, ukey: {("flipoyo/omniscience", "USR")})
         self.assertEqual(self.verdicts(report)[("omniscience", "USR")], "refused by GitHub")
         self.assertEqual(self.verdicts(report)[(".memory", "OPX")], "ok")
 
@@ -119,7 +119,7 @@ class CredentialTests(Setup):
         self.assertEqual(outs[0]["__exit__"], 0)
 
     def test_exit_status_tells_whether_the_credentials_are_in_order(self):
-        cmd.glyph_path(OPX.uid).unlink()
+        cmd.universal_path(OPX.uid).unlink()
         with mock.patch.object(cmd, "ask", side_effect=["opx", "opx passphrase"]):
             out = cmd.user_credential("OPX", ("--tree", str(self.tree)))
         self.assertEqual(out["__exit__"], 1)
@@ -157,9 +157,9 @@ class OwnerFirstTests(Setup):
                 mock.patch.object(onboard, "confirm", return_value="y"):
             return onboard.run(AUTH, path)
 
-    def test_no_glyph_stops_before_anything_is_created(self):
+    def test_no_ukey_stops_before_anything_is_created(self):
         path = self.listed()
-        cmd.glyph_path(OPX.uid).unlink()
+        cmd.universal_path(OPX.uid).unlink()
         with self.assertRaisesRegex(AccessRefused, "user-credential"):
             self.run_onboard(path)
         self.assertFalse(credential.Register(self.ws / ".cgitsync" / ".memory" / ".register", OPX.pub)
@@ -167,9 +167,9 @@ class OwnerFirstTests(Setup):
 
     def test_a_grant_without_its_key_stops_the_run(self):
         path = self.listed()
-        glyph = cmd.glyph_path(OPX.uid)
-        keys = [k for k in credential.open_glyph(OPX, glyph.read_bytes()) if k.role != "USR"]  # drop project-omni
-        glyph.write_bytes(seal(OPX, keys))
+        ukey = cmd.universal_path(OPX.uid)
+        keys = [k for k in credential.open_universal(OPX, ukey.read_bytes()) if k.role != "USR"]  # drop project-omni
+        ukey.write_bytes(seal(OPX, keys))
         with self.assertRaisesRegex(AccessRefused, "omniscience USR: no key"):
             self.run_onboard(path)
         self.assertFalse(credential.Register(self.ws / ".cgitsync" / ".memory" / ".register", OPX.pub)

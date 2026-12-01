@@ -92,7 +92,7 @@ class Setup(unittest.TestCase):
             self.remotes[name] = self.bare(name)
         self.fake_gh()
         env = {"ATCGS_KDF_PROFILE": "test", "ATCGS_OPX_PUB": base64.b64encode(OPX.pub).decode(),
-               "ATCGS_GLYPHS": str(self.dir / "glyphs"), "ATCGS_TREES": str(self.trees),
+               "ATCGS_UKEYS": str(self.dir / "ukeys"), "ATCGS_TREES": str(self.trees),
                "FAKE_GH": str(self.gh_state), "PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}",
                "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         patch = mock.patch.dict(os.environ, env)
@@ -140,9 +140,9 @@ class Setup(unittest.TestCase):
             "memory": cmd.SshKey.generate(REPO.format(".memory"), "OPX"),
             "project-omni": cmd.SshKey.generate(REPO.format("omniscience"), "USR"),
         }
-        glyph = cmd.glyph_path(OPX.uid)
-        glyph.parent.mkdir(parents=True)
-        glyph.write_bytes(cmd.reseal(OPX, None, list(self.keys.values())))
+        ukey = cmd.universal_path(OPX.uid)
+        ukey.parent.mkdir(parents=True)
+        ukey.write_bytes(cmd.reseal(OPX, None, list(self.keys.values())))
         key = self.keys["master-omni"]
         self.master.grant(OPX, OPX.uid, key.repo, "OPX", key.public)
 
@@ -199,7 +199,7 @@ class RegistrationFileTests(Setup):
         self.assertEqual(len(reg.keys), 4)
         self.assertEqual(done["uid"], BOB.uid)
         registration.check_asked(reg, self.ws / "examples")
-        self.assertTrue(cmd.glyph_path(BOB.uid).exists())
+        self.assertTrue(cmd.universal_path(BOB.uid).exists())
 
     def test_a_tampered_registration_is_refused(self):
         path = self.make_registration(BOB, "Bob", {"TEST-PROJ": "DEV"})

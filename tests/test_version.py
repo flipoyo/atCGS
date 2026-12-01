@@ -30,17 +30,17 @@ def toml(path: str) -> dict:
 
 
 class VersionTests(unittest.TestCase):
-    def test_semver_2_0_0_alpha_prerelease(self):
+    def test_semver_2_0_0_with_no_alpha_stage_on_ht_beta(self):
         match = SEMVER.fullmatch(__version__)
         self.assertIsNotNone(match, __version__)
-        self.assertEqual(match["prerelease"].split(".")[0], "alpha")
+        self.assertNotEqual((match["prerelease"] or "").split(".")[0], "alpha")  # the alpha line ended at 1.13.2
         for bad in ("ALPHA 0.0.0", "0.1", "01.0.0", "0.1.0-", "0.1.0-alpha..1", "v0.1.0"):
             with self.subTest(bad=bad):
                 self.assertIsNone(SEMVER.fullmatch(bad))
 
     def test_manifests_match(self):
         self.assertEqual(toml("pixi.toml")["workspace"]["version"], __version__)
-        self.assertEqual(toml("@cgs/pixi.toml")["workspace"]["version"], __version__)
+        self.assertEqual(toml("pyproject.toml")["project"]["version"], __version__)
         self.assertEqual(toml("spec/contracts.toml")["contract"]["version"], __version__)
         self.assertEqual(inspect()["version"], __version__)
 

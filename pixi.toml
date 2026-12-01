@@ -1,28 +1,37 @@
 [workspace]
 name = "atCGS"
-version = "1.13.2-alpha"  # SemVer 2.0.0; must equal atcgs.__version__
-# Same channels, platforms and Python as the pinned ComplexGitSync pixi.toml,
-# so @cgs and cgitsync observe one environment (cgitsync env check).
+version = "1.14.0"  # SemVer 2.0.0; must equal atcgs.__version__ and pyproject.toml
+license = "Apache-2.0"
+license-file = "LICENSE"
+# Same channels, platforms and Python as ComplexGitSync's pixi.toml, so atCGS and
+# cgitsync observe one environment (cgitsync env check).
 channels = ["conda-forge"]
 platforms = ["linux-64", "win-64", "osx-arm64"]
 
 # Project name 'CGS'. The build is the executable in the Pixi environment; its
 # name is lower-case(project) unless build-name is set, and is the prefix of
-# commit subjects: <build-name>-<version>. cgs and cgitsync name the same build.
+# commit subjects: <build-name>-<version>. cgitsync commit also accepts the
+# distribution name of pyproject.toml (atcgs-<version>).
 [tool.cgs]
 project = "CGS"
 # build-name = "cgs"
 
 # Every command runs under Pixi only; @cgs refuses to start outside it.
 [tasks]
-cgs = "python scripts/cgs.py"  # atCGS; hands over to @cgs/pixi.toml where ./ComplexGitSync is checked out
-test = "python -m pytest tests"  # atCGS only: the nested ComplexGitSync has its own suite
+cgs = { cmd = "python -m atcgs", description = "atCGS, the gate: pixi run cgs OPX|DEV|USR|PUB ..." }
+cgitsync = "cgitsync"  # ComplexGitSync on HT-BETA, the tool atCGS gates
+test = "python -m pytest tests"
 lint = "ruff check ."
 contract-inspect = "python scripts/contract_check.py inspect"
 identity-demo = "python scripts/identity_demo.py"
 local-remote = "python scripts/local_remote.py"
 deploy-keys = "python scripts/deploy_keys.py"
-bump-version = "python scripts/bump_version.py"  # major/minor/patch [--pre STAGE], --release, --dry-run: every version mention, or none
+# Release and spec checks (orchestrator): the scripts live in the private .dev mount of the
+# development Operating Space (.config/cgs-dev-beta.cgs), so a public-only checkout, a
+# project's read-only gate .atcgs included, cannot cut a release.
+#   pixi run bump-version {major,minor,patch} [--pre STAGE] [--release] [--dry-run]
+bump-version = "python .agent/.local/.dev/scripts/bump_version.py"
+check-spectree = "python .agent/.local/.dev/scripts/check_spectree.py --check --check-digest"
 
 [dependencies]
 python = "3.11.*"
@@ -31,16 +40,15 @@ ruff = "*"
 hypothesis = "*"
 # Ed25519, Argon2id (>= 44), HKDF and ChaCha20-Poly1305 for the identity layer.
 cryptography = ">=44"
-# gh (GitHub CLI): the Owner's deploy keys (OPX init, generate-glyph, onboard); `pixi run gh auth login` once.
+# gh (GitHub CLI): the Owner's deploy keys (OPX init, generate-ukey, onboard); `pixi run gh auth login` once.
 gh = "*"
 
-# ComplexGitSync, pinned: what every install of atCGS runs, a project's read-only gate
-# (.atcgs) included. The development Operating Space, where ./ComplexGitSync is live,
-# is declared apart in @cgs/pixi.toml:  pixi run -m @cgs '@cgs' ...
-# The installed CLI continues to own all release/integrity/environment semantics.
+# atCGS itself, editable. It brings ComplexGitSync on the HydrologicalTwin line (HT-BETA),
+# as sshKeyGen, adminSys, cawaqs and HTAS pin it: pyproject.toml declares it, once.
+# pixi.lock pins the commit; `pixi update complexgitsync` moves it to the tip of HT-BETA.
+# The ./ComplexGitSync mount of the Operating Space is read-only and never installed.
 [pypi-dependencies]
-# ComplexGitSync 8.8.0, CGS-ALPHA head 47d4100 (BehindGate), inspected on 2026-11-05.
-complexgitsync = { git = "https://github.com/flipoyo/ComplexGitSync.git", rev = "47d4100c0c78d633143b95ef13663106146c52ef" }
+atcgs = { path = ".", editable = true }
 
 # ssh-agent, ssh-add (sessions) and sshd (local-remote). conda-forge has no openssh
 # for win-64, where Windows ships OpenSSH itself.

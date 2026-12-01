@@ -56,8 +56,12 @@ def _table(mapping: Mapping[str, str]) -> str:
 # --- the role template -------------------------------------------------------------------
 
 def project_file(project: str, examples: Path) -> Path:
-    """The `.cgs` file that declares the project, found by the project's name."""
-    for path in sorted(Path(examples).glob("*.cgs")):
+    """The `.cgs` file that declares the project, found by the project's name.
+
+    The twins are in `examples/`; atCGS's own workspace is `.config/cgs-dev-beta.cgs`, next to it.
+    """
+    config = Path(examples).parent / ".config"
+    for path in [*sorted(Path(examples).glob("*.cgs")), *sorted(config.glob("*.cgs"))]:
         try:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError):

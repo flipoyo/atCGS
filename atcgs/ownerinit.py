@@ -4,11 +4,11 @@ One command reads the state and does what is missing; a re-run changes nothing.
 
     no key pinned (case 1)        key, pin (spec/opx.toml, append only), enrolment, the keys of the workspace's
                                   repositories, grants, deploy keys, the pin and the register pushed, identities published
-    pinned, this login (case 2)   "already OPX"; the GLYPH rebuilt if missing or incomplete (generate-glyph), else the
+    pinned, this login (case 2)   "already OPX"; the UniversalKey rebuilt if missing or incomplete (generate-ukey), else the
                                   user-credential table
     pinned, another login         refused: there is one OPX
     PROJECT (case 3)              the Owner is OPX of the project: grants on its repositories, reusing the keys the
-                                  GLYPH already holds, new ones only for the rest; deploy keys; the register pushed
+                                  UniversalKey already holds, new ones only for the rest; deploy keys; the register pushed
 
 A workspace or a project that is not installed yet is installed first (`cgitsync bootstrap`, repositories read over
 https, which are public: no key is needed to start). One login and password, one `y`.
@@ -31,19 +31,20 @@ from atcgs import (
     Authorization,
     Unauthorized,
     credential,
-    glyphgen,
     onboard,
     pin,
     registration,
+    ukeygen,
 )
 from atcgs import commands as cmd
-from atcgs.glyph import GlyphError, SshKey, level_of, open_glyph, seal
 from atcgs.identity import Identity
 from atcgs.journal import Register, fingerprint, ssh_public
 from atcgs.session import Session, repo_path
+from atcgs.ukey import SshKey, UniversalKeyError, level_of, open_universal, seal
 
 confirm: Callable[[str], str] = input  # replaced in tests only
-WORKSPACE_FILE, WORKSPACE_NAME = "cgs-alpha.cgs", "cgs"
+WORKSPACE_FILE, WORKSPACE_NAME = Path(".config") / "cgs-dev-beta.cgs", "cgs"
+BRANCH = "HT-BETA"  # the one branch of atCGS, and of its workspace
 _HTTPS = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.https://github.com/.insteadOf",
           "GIT_CONFIG_VALUE_0": "git@github.com:"}  # read the public repositories without a key; remotes keep ssh
 
@@ -55,7 +56,7 @@ class Item:
     repo: str
     role: str
     key: SshKey
-    new: bool  # a key made now, not one the GLYPH already had
+    new: bool  # a key made now, not one the UniversalKey already had
 
 
 # --- where things are ---------------------------------------------------------------------
@@ -64,9 +65,9 @@ def workspace(base: Path | None = None) -> Path | None:
     """The master tree: this atCGS when it is one, else the newest master under ~/.cgs."""
     if (cmd.ROOT / PRIVATE / ".memory").is_dir():
         if (branch := credential.retired_branch(cmd.ROOT)) is not None:
-            raise ValueError(f"this workspace is on the retired level branch {branch}: its register lags behind the "
-                             "master (ComplexGitSync_cgs_CGS-ALPHA). Run `pixi run cgs OPX init` from a plain atCGS "
-                             "clone: it installs a new workspace from examples/cgs-alpha.cgs")
+            raise ValueError(f"this workspace is on the retired branch {branch}: its register lags behind the "
+                             "master (ComplexGitSync_cgs_HT-BETA). Run `pixi run cgs OPX init` from a plain atCGS "
+                             "clone: it installs a new workspace from .config/cgs-dev-beta.cgs")
         return cmd.ROOT
     masters = [path for label, path in credential.discover(base)
                if label.startswith("master ") and credential.retired_branch(path) is None]
@@ -108,25 +109,25 @@ def install(cgs: Path, name: str) -> Path:
     return new[-1]
 
 
-# --- keys, grants, the GLYPH --------------------------------------------------------------
+# --- keys, grants, the UniversalKey --------------------------------------------------------------
 
-def items_for(me: Identity, glyph_keys: Sequence[SshKey], repos: Sequence[str], role: str = "OPX") -> list[Item]:
-    """For each repository, the key the GLYPH already holds for it and the role (reused), else a new one."""
-    have = {(repo_path(k.repo), k.role): k for k in glyph_keys}
+def items_for(me: Identity, ukey_keys: Sequence[SshKey], repos: Sequence[str], role: str = "OPX") -> list[Item]:
+    """For each repository, the key the UniversalKey already holds for it and the role (reused), else a new one."""
+    have = {(repo_path(k.repo), k.role): k for k in ukey_keys}
     return [Item(repo, role, have[(repo_path(repo), role)], False) if (repo_path(repo), role) in have
             else Item(repo, role, SshKey.generate(repo, role), True) for repo in repos]
 
 
-def store_glyph(me: Identity, target: Path, old: Sequence[SshKey], items: Sequence[Item]) -> bytes:
-    """Seal the old keys plus the new ones; the GLYPH grows, never shrinks; the old file is kept aside."""
+def store_ukey(me: Identity, target: Path, old: Sequence[SshKey], items: Sequence[Item]) -> bytes:
+    """Seal the old keys plus the new ones; the UniversalKey grows, never shrinks; the old file is kept aside."""
     kept = [k for k in old if not any(repo_path(k.repo) == repo_path(i.repo) and k.role == i.role for i in items)]
-    glyph = seal(me, [*kept, *(i.key for i in items)], min_level=level_of(target.read_bytes()) if target.exists() else 0)
-    glyphgen_backup(target)
-    cmd._write_private(target, glyph)
-    return glyph
+    ukey = seal(me, [*kept, *(i.key for i in items)], min_level=level_of(target.read_bytes()) if target.exists() else 0)
+    ukeygen_backup(target)
+    cmd._write_private(target, ukey)
+    return ukey
 
 
-def glyphgen_backup(target: Path) -> None:
+def ukeygen_backup(target: Path) -> None:
     if target.exists():
         import datetime
         shutil.copy2(target, target.with_name(f"{target.name}.{datetime.datetime.now():%Y%m%d%H%M%S}.bak"))
@@ -148,7 +149,7 @@ def grant_all(reg: Register, me: Identity, items: Sequence[Item]) -> int:
 
 
 def deploy_keys(gh: onboard.GitHub, me: Identity, items: Sequence[Item], steps: list[dict[str, str]]) -> None:
-    """Install each key on GitHub unless it is already there (a key the GLYPH already had usually is)."""
+    """Install each key on GitHub unless it is already there (a key the UniversalKey already had usually is)."""
     for item in items:
         if not item.repo.startswith("github:"):
             continue
@@ -159,9 +160,9 @@ def deploy_keys(gh: onboard.GitHub, me: Identity, items: Sequence[Item], steps: 
         steps.append({"step": "deploy-key", "detail": f"{item.repo} {item.role}"})
 
 
-def push_file(me: Identity, glyph: bytes, tree: Path, label: str, path: str, message: str) -> str:
+def push_file(me: Identity, ukey: bytes, tree: Path, label: str, path: str, message: str) -> str:
     """Commit one file of the tree's root repository and push it, through the Owner's session."""
-    with Session(me, cmd.register(), glyph, label, "OPX") as session:
+    with Session(me, cmd.register(), ukey, label, "OPX") as session:
         cmd._git(session, "add", path, cwd=tree)
         if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=tree).returncode == 0:
             return "skipped: already committed"
@@ -174,12 +175,12 @@ def push_file(me: Identity, glyph: bytes, tree: Path, label: str, path: str, mes
 
 def _case_new(me: Identity, ws: Path, gh: onboard.GitHub, steps: list[dict[str, str]]) -> None:
     """Case 1: no key is pinned. Everything the first OPX machine needs, in order, losing nothing."""
-    target = cmd.glyph_path(me.uid)
-    old = open_glyph(me, target.read_bytes()) if target.exists() else []
-    repos = registration.project_repos(WORKSPACE_NAME, ws / "examples")
+    target = cmd.universal_path(me.uid)
+    old = open_universal(me, target.read_bytes()) if target.exists() else []
+    repos = registration.project_repos(WORKSPACE_NAME, ws / "examples")  # .config/ included
     items = items_for(me, old, repos)
-    glyph = store_glyph(me, target, old, items)  # first: nothing below can lose the keys
-    steps.append({"step": "glyph", "detail": f"{len(items)} key(s) in {target}"})
+    ukey = store_ukey(me, target, old, items)  # first: nothing below can lose the keys
+    steps.append({"step": "ukey", "detail": f"{len(items)} key(s) in {target}"})
     wrote = pin.append(ws, me.pub, me.uid)
     steps.append({"step": "pin", "detail": f"{ws / pin.PIN_FILE}: {'written' if wrote else 'already pinned'}"})
     with scope(ws, me.pub, master=True):
@@ -191,9 +192,9 @@ def _case_new(me: Identity, ws: Path, gh: onboard.GitHub, steps: list[dict[str, 
             raise Unauthorized("this master register belongs to another OPX: nothing was enrolled")
         steps.append({"step": "grant", "detail": f"{grant_all(reg, me, items)} grant(s) written"})
         deploy_keys(gh, me, items, steps)
-        steps.append({"step": "push-pin", "detail": push_file(me, glyph, ws, WORKSPACE_NAME, str(pin.PIN_FILE),
+        steps.append({"step": "push-pin", "detail": push_file(me, ukey, ws, WORKSPACE_NAME, str(pin.PIN_FILE),
                                                             "atcgs: pin the OPX key")})
-        status, detail = onboard.push_register(WORKSPACE_NAME, me, glyph, f"atcgs init: {me.uid[:12]}")
+        status, detail = onboard.push_register(WORKSPACE_NAME, me, ukey, f"atcgs init: {me.uid[:12]}")
         steps.append({"step": "push-register", "detail": f"{status}: {detail}"})
         out = cmd.publish(Authorization(frozenset({"OPX"})), who=me)
         steps.append({"step": "publish", "detail": "published" if out["published"] else str(out.get("reason"))})
@@ -208,22 +209,22 @@ def _public_pull(path: Path) -> None:
 
 
 def _case_project(me: Identity, tree: Path, project: str, gh: onboard.GitHub, steps: list[dict[str, str]]) -> None:
-    """Case 3: the Owner is OPX of the project's tree. Keys the GLYPH already holds are reused."""
-    target = cmd.glyph_path(me.uid)
+    """Case 3: the Owner is OPX of the project's tree. Keys the UniversalKey already holds are reused."""
+    target = cmd.universal_path(me.uid)
     if not target.exists():
-        raise ValueError("no GLYPH for this login on this machine: run `pixi run cgs OPX init` first")
-    old = open_glyph(me, target.read_bytes())
+        raise ValueError("no UniversalKey for this login on this machine: run `pixi run cgs OPX init` first")
+    old = open_universal(me, target.read_bytes())
     repos = registration.project_repos(project, cmd.ROOT / "examples")
     items = items_for(me, old, repos)
-    glyph = store_glyph(me, target, old, items)
-    steps.append({"step": "glyph", "detail": f"{sum(i.new for i in items)} new key(s), {sum(not i.new for i in items)} reused"})
+    ukey = store_ukey(me, target, old, items)
+    steps.append({"step": "ukey", "detail": f"{sum(i.new for i in items)} new key(s), {sum(not i.new for i in items)} reused"})
     with scope(tree, me.pub):
         _public_pull(tree / ".omniscience")
         reg = cmd.register()
         cmd.sync_identities(reg)
         steps.append({"step": "grant", "detail": f"{grant_all(reg, me, items)} grant(s) written in {project}"})
         deploy_keys(gh, me, items, steps)
-        status, detail = onboard.push_register(project, me, glyph, f"atcgs init {project}: {me.uid[:12]}")
+        status, detail = onboard.push_register(project, me, ukey, f"atcgs init {project}: {me.uid[:12]}")
         steps.append({"step": "push-register", "detail": f"{status}: {detail}"})
 
 
@@ -245,12 +246,12 @@ def _parse(args: Sequence[str]) -> tuple[str | None, bool, Path | None]:
 
 
 def _plan(case: str, ws: Path | None, project: str | None, me: Identity) -> dict[str, object]:
-    install_step = [] if ws else ["install the workspace (cgitsync bootstrap examples/cgs-alpha.cgs, over https)"]
-    steps = {"new": ["make the keys of the workspace's repositories and seal them in your GLYPH", "pin your public key in "
+    install_step = [] if ws else ["install the workspace (cgitsync bootstrap .config/cgs-dev-beta.cgs, over https)"]
+    steps = {"new": ["make the keys of the workspace's repositories and seal them in your UniversalKey", "pin your public key in "
              "spec/opx.toml (appended)", "enrol you in the master register", "grant you OPX on each repository",
              "install the deploy keys on GitHub", "commit and push the pin and the register", "publish the identities"],
-             "rebuild": [*install_step, "rebuild your GLYPH for the access you already hold (generate-glyph)"],
-             "project": [f"grant you OPX on every repository of {project}, reusing the keys your GLYPH has",
+             "rebuild": [*install_step, "rebuild your UniversalKey for the access you already hold (generate-ukey)"],
+             "project": [f"grant you OPX on every repository of {project}, reusing the keys your UniversalKey has",
                          "install the deploy keys that are new", "commit and push the project's register"],
              "ok": ["nothing to do"]}[case]
     if case == "new":
@@ -266,15 +267,15 @@ def _decide(me: Identity, pinned: bytes | None, ws: Path | None, project: str | 
     if ws is None:
         return "rebuild"
     trees = _all_trees(ws)
-    glyph = cmd.glyph_path(me.uid)
-    report = credential.collect(me, glyph.read_bytes() if glyph.exists() else None, trees, pinned)
-    return "ok" if report["glyph"]["status"] == "ok" and report["ok"] and report["rows"] else "rebuild"  # type: ignore[index]
+    ukey = cmd.universal_path(me.uid)
+    report = credential.collect(me, ukey.read_bytes() if ukey.exists() else None, trees, pinned)
+    return "ok" if report["ukey"]["status"] == "ok" and report["ok"] and report["rows"] else "rebuild"  # type: ignore[index]
 
 
 def behind(root: Path) -> int | None:
-    """How many commits `origin/CGS-ALPHA` has that *root* lacks; None when it cannot be told (offline, no remote)."""
+    """How many commits `origin/HT-BETA` has that *root* lacks; None when it cannot be told (offline, no remote)."""
     env = {**os.environ, **_HTTPS}
-    if subprocess.run(["git", "fetch", "--quiet", "origin", "CGS-ALPHA"], cwd=root, env=env, capture_output=True,
+    if subprocess.run(["git", "fetch", "--quiet", "origin", BRANCH], cwd=root, env=env, capture_output=True,
                       timeout=60).returncode:
         return None
     done = subprocess.run(["git", "rev-list", "--count", "HEAD..FETCH_HEAD"], cwd=root, capture_output=True, text=True)
@@ -286,7 +287,7 @@ def run(authorization: Authorization, args: tuple[str, ...], gh: onboard.GitHub 
     project, plan_only, source = _parse(args)
     late = behind(cmd.ROOT)
     if late:
-        raise ValueError(f"this atCGS is {late} commit(s) behind origin/CGS-ALPHA: run `git pull` in {cmd.ROOT} "
+        raise ValueError(f"this atCGS is {late} commit(s) behind origin/{BRANCH}: run `git pull` in {cmd.ROOT} "
                          "and `pixi install`, then OPX init again")
     ws = workspace()
     pinned = (pin.read(ws) if ws else None) or _try_pin(cmd.ROOT)
@@ -294,13 +295,13 @@ def run(authorization: Authorization, args: tuple[str, ...], gh: onboard.GitHub 
     if pinned is not None and me.pub != pinned:
         raise Unauthorized("this login/password is not OPX's pinned key: there is one OPX, and it is not this login")
     if source is not None:
-        return glyphgen.adopt(me, source, cmd.glyph_path(me.uid))
+        return ukeygen.adopt(me, source, cmd.universal_path(me.uid))
     case = _decide(me, pinned, ws, project)
     plan = _plan(case, ws, project, me)
     if case == "ok":
         trees = _all_trees(ws)
-        glyph = cmd.glyph_path(me.uid)
-        return {"__text__": credential.render(credential.collect(me, glyph.read_bytes(), trees, me.pub)), "case": case}
+        ukey = cmd.universal_path(me.uid)
+        return {"__text__": credential.render(credential.collect(me, ukey.read_bytes(), trees, me.pub)), "case": case}
     gh = gh or onboard.GitHub()
     plan["problems"] = _problems(case, me, gh)
     if plan_only:
@@ -312,10 +313,10 @@ def run(authorization: Authorization, args: tuple[str, ...], gh: onboard.GitHub 
         return {**plan, "applied": False, "reason": "declined"}
     steps: list[dict[str, str]] = []
     if ws is None:  # no valid workspace on this machine (none, or only retired ones): install one first
-        ws = install(cmd.ROOT / "examples" / WORKSPACE_FILE, WORKSPACE_NAME)
+        ws = install(cmd.ROOT / WORKSPACE_FILE, WORKSPACE_NAME)
         steps.append({"step": "install", "detail": str(ws)})
     if case == "rebuild":
-        done = glyphgen.regenerate(me, gh=gh, trees=_all_trees(ws), assume_yes=True)
+        done = ukeygen.regenerate(me, gh=gh, trees=_all_trees(ws), assume_yes=True)
         return {**plan, **done, "steps": [*steps, *done.get("steps", [])], "case": case}  # type: ignore[misc]
     if project:
         tree = _project_tree(project, steps)
@@ -332,8 +333,8 @@ def _problems(case: str, me: Identity, gh: onboard.GitHub) -> list[str]:
         gh.check()
     except RuntimeError as exc:
         problems.append(str(exc))
-    if case == "project" and not cmd.glyph_path(me.uid).exists():
-        problems.append("no GLYPH for this login on this machine: run `ATCGS_AUTHORIZE=OPX pixi run cgs OPX init` "
+    if case == "project" and not cmd.universal_path(me.uid).exists():
+        problems.append("no UniversalKey for this login on this machine: run `ATCGS_AUTHORIZE=OPX pixi run cgs OPX init` "
                         "first (TUTO 1 Part A), then this command again")
     return problems
 
@@ -360,4 +361,4 @@ def _project_tree(project: str, steps: list[dict[str, str]]) -> Path:
         return tree
 
 
-__all__ = ["run", "GlyphError"]
+__all__ = ["run", "UniversalKeyError"]

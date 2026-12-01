@@ -148,7 +148,7 @@ def scenario(lab: Lab, remote: Remote) -> bool:
         print(f"     {line[:60]}… {line.split()[-1]}")
 
     step(2, "alice (DEV): two repos, each reached with its own key")
-    with Session(lab.ids["alice"], lab.register, lab.glyph("alice").read_bytes(), "demo", "DEV") as s:
+    with Session(lab.ids["alice"], lab.register, lab.ukey("alice").read_bytes(), "demo", "DEV") as s:
         print(f"   alice's agent holds {len(s.loaded())} keys")
         for repo in REPOS:
             work = base / "alice" / repo_path(repo)
@@ -166,7 +166,7 @@ def scenario(lab: Lab, remote: Remote) -> bool:
         good.append(report(f"push  {OTHER}, plain ssh", pushed, False))
 
     step(3, "bob (USR): clone, then push")
-    with Session(lab.ids["bob"], lab.register, lab.glyph("bob").read_bytes(), "demo", "USR") as s:
+    with Session(lab.ids["bob"], lab.register, lab.ukey("bob").read_bytes(), "demo", "USR") as s:
         work = base / "bob"
         good.append(report("clone", remote.git(s, "clone", "-q", remote.url(REPO), str(work)), True))
         print(f"   bob sees alice's commit: {(work / 'alice.txt').exists()}")

@@ -1,4 +1,4 @@
-"""examples/cgs-alpha.cgs, the one workspace tree, and its agreement with ComplexGitSync.
+""".config/cgs-dev-beta.cgs, the one workspace tree, and its agreement with ComplexGitSync.
 
 Runs under Pixi, where the pinned ComplexGitSync is installed: every tree is
 validated by cgitsync's own parser, not by a copy of its rules.
@@ -11,8 +11,13 @@ from pathlib import Path
 from ComplexGitSync.tree.cgs_format import CgsDocument
 from ComplexGitSync.tree.environment_spec import Requirements, validate_environment_declaration
 
+from atcgs import build_name
+
 ROOT = Path(__file__).resolve().parents[1]
-# The pinned ComplexGitSync pixi.toml (rev in atCGS pixi.toml) declares these.
+WORKSPACE = ROOT / ".config" / "cgs-dev-beta.cgs"
+BRANCH = "HT-BETA"
+CGS_GIT = "git+https://github.com/flipoyo/ComplexGitSync.git@" + BRANCH
+# ComplexGitSync's pixi.toml (HT-BETA) declares these.
 CGS_CHANNELS = ["conda-forge"]
 CGS_PLATFORMS = ["linux-64", "win-64", "osx-arm64"]
 CGS_DEPENDENCIES = {"python": "3.11.*", "pytest": "*", "ruff": "*", "hypothesis": "*"}
@@ -20,9 +25,8 @@ CGS_LINT = ["E4", "E7", "E9", "F", "I", "C90"]
 
 
 def load():
-    path = ROOT / "examples" / "cgs-alpha.cgs"
-    with path.open("rb") as handle:
-        return path, tomllib.load(handle)
+    with WORKSPACE.open("rb") as handle:
+        return WORKSPACE, tomllib.load(handle)
 
 
 def by_path(data):
@@ -35,32 +39,31 @@ class LayerTreeTests(unittest.TestCase):
         document = CgsDocument.from_toml(path)
         document.validate()
         self.assertEqual(validate_environment_declaration(data, data["repos"]), [])
-        CgsDocument.from_toml(ROOT / "POEX.cgs").validate()
 
-    def test_the_workspace_is_project_cgs_on_the_alpha_branch_and_no_level_file_remains(self):
+    def test_the_workspace_is_project_cgs_on_ht_beta_and_no_other_workspace_file_remains(self):
         from ComplexGitSync.tree.named_cgs import NamedCgs
 
-        with (ROOT / "POEX.cgs").open("rb") as handle:
-            name = tomllib.load(handle)["project"]["name"]
         path, data = load()
-        self.assertEqual(data["project"], {"name": name, "default_branch": "CGS-ALPHA"})
-        self.assertIsNone(NamedCgs.parse(path))  # `alpha` has five characters: not a level file
-        self.assertEqual(sorted(p.name for p in (ROOT / "examples").glob("cgs-*.cgs")), ["cgs-alpha.cgs"])
+        self.assertEqual(data["project"], {"name": build_name(), "default_branch": BRANCH})
+        self.assertIsNone(NamedCgs.parse(path))  # `beta` has four characters: not a level file
+        self.assertEqual(sorted(p.name for p in (ROOT / ".config").glob("*.cgs")), ["cgs-dev-beta.cgs"])
+        self.assertEqual(sorted((ROOT / "examples").glob("cgs-*.cgs")), [])
+        self.assertFalse((ROOT / "POEX.cgs").exists())
         root = by_path(data)["."]
         self.assertEqual(root["repository"], "github:flipoyo/atCGS")
         self.assertEqual(root["nested_config"], "disabled")
 
-    def test_complexgitsync_is_the_live_checkout(self):
+    def test_complexgitsync_is_a_read_only_tool_on_ht_beta(self):
         # .cgitsync is cgitsync's own directory, never a mount point of the tree.
         mounts = by_path(load()[1])
         self.assertNotIn(".cgitsync", mounts)
         self.assertNotIn(".computo", mounts)
         at = [p for p, r in mounts.items() if r["repository"] == "github:flipoyo/ComplexGitSync"]
         self.assertEqual(at, ["ComplexGitSync"])
-        self.assertEqual(mounts["ComplexGitSync"]["fallback_branch"], "CGS-ALPHA")
-        with (ROOT / "@cgs" / "pixi.toml").open("rb") as handle:
-            live = tomllib.load(handle)["pypi-dependencies"]["complexgitsync"]
-        self.assertEqual(live["path"], "../ComplexGitSync")  # ./ComplexGitSync, from @cgs/
+        tool = mounts["ComplexGitSync"]
+        self.assertEqual((tool["default_branch"], tool["fallback_branch"]), (BRANCH, BRANCH))
+        self.assertIs(tool["private"], True)  # branch create, checkout and push leave it alone
+        self.assertNotIn("writable", tool)
 
     def test_omniscience_is_the_ledger_written_by_the_owner(self):
         ledger = dict(by_path(load()[1])[".omniscience"])
@@ -98,11 +101,20 @@ class LayerTreeTests(unittest.TestCase):
             self.assertIs(mounts[path]["writable"], True)
             self.assertNotIn("default_branch", mounts[path])
 
+    def test_claude_md_and_agent_md_point_into_the_claude_mount(self):
+        for name in ("CLAUDE.md", "AGENT.md"):
+            with self.subTest(name=name):
+                link = ROOT / name
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(str(link.readlink()), f".agent/.local/.claude/{name}")
+
 
 class EnvironmentAgreementTests(unittest.TestCase):
     def setUp(self):
         with (ROOT / "pixi.toml").open("rb") as handle:
             self.pixi = tomllib.load(handle)
+        with (ROOT / "pyproject.toml").open("rb") as handle:
+            self.pyproject = tomllib.load(handle)
 
     def test_pixi_agrees_with_complexgitsync(self):
         workspace = self.pixi["workspace"]
@@ -111,36 +123,26 @@ class EnvironmentAgreementTests(unittest.TestCase):
         # ComplexGitSync's dependencies, plus only the identity layer's cryptography and the Owner's gh.
         self.assertEqual(self.pixi["dependencies"], {**CGS_DEPENDENCIES, "cryptography": ">=44", "gh": "*"})
         self.assertEqual(self.pixi["target"], {"unix": {"dependencies": {"openssh": "*"}}})
-        self.assertNotIn("feature", self.pixi)  # one source of ComplexGitSync per manifest
+        self.assertNotIn("feature", self.pixi)  # one environment, one source of ComplexGitSync
         self.assertNotIn("environments", self.pixi)
-        pin = self.pixi["pypi-dependencies"]["complexgitsync"]
-        self.assertEqual(pin["git"], "https://github.com/flipoyo/ComplexGitSync.git")
-        self.assertRegex(pin["rev"], r"^[0-9a-f]{40}$")
 
-    def test_the_cgs_manifest_is_the_root_one_with_complexgitsync_live(self):
-        with (ROOT / "@cgs" / "pixi.toml").open("rb") as handle:
-            dev = tomllib.load(handle)
-        self.assertEqual(dev["pypi-dependencies"], {"complexgitsync": {"path": "../ComplexGitSync", "editable": True}})
-        for table in ("dependencies", "target"):
-            with self.subTest(table=table):
-                self.assertEqual(dev[table], self.pixi[table])
-        for key in ("version", "channels", "platforms"):
-            with self.subTest(key=key):
-                self.assertEqual(dev["workspace"][key], self.pixi["workspace"][key])
-        # the same tasks, run from atCGS's root; only `cgs` differs: the root's hands over to this one
-        dev_tasks = {name: task["cmd"] for name, task in dev["tasks"].items()}
-        self.assertEqual(dev_tasks.pop("cgs"), "python -m atcgs")
-        root_tasks = dict(self.pixi["tasks"])
-        self.assertEqual(root_tasks.pop("cgs"), "python scripts/cgs.py")
-        self.assertEqual(dev_tasks, root_tasks)
-        self.assertEqual({task["cwd"] for task in dev["tasks"].values()}, {".."})
+    def test_atcgs_is_the_package_and_brings_complexgitsync_on_ht_beta(self):
+        project = self.pyproject["project"]
+        self.assertEqual(project["name"], "atcgs")
+        self.assertEqual(project["scripts"], {"cgs": "atcgs.__main__:main"})
+        self.assertIn(f"complexgitsync @ {CGS_GIT}", project["dependencies"])
+        self.assertEqual(self.pixi["pypi-dependencies"], {"atcgs": {"path": ".", "editable": True}})
 
-    def test_the_root_manifest_never_names_the_checkout(self):
-        text = (ROOT / "pixi.toml").read_text(encoding="utf-8")
-        self.assertNotIn("path =", text)
+    def test_the_manifests_never_name_the_checkout(self):
+        # ./ComplexGitSync is a read-only mount: the environment runs the commit pixi.lock pins.
+        for name in ("pixi.toml", "pyproject.toml"):
+            with self.subTest(manifest=name):
+                self.assertNotIn("../ComplexGitSync", (ROOT / name).read_text(encoding="utf-8"))
+                self.assertNotIn('path = "ComplexGitSync"', (ROOT / name).read_text(encoding="utf-8"))
+        self.assertFalse((ROOT / "@cgs").exists())
         lock = (ROOT / "pixi.lock").read_text(encoding="utf-8")
-        self.assertNotIn("ComplexGitSync\n", lock.replace("/ComplexGitSync.git", ""))
-        self.assertNotIn("editable: true", lock)
+        self.assertIn(f"- complexgitsync @ {CGS_GIT}\n", lock)  # atcgs's own requirement
+        self.assertRegex(lock, r"pypi: git\+https://github\.com/flipoyo/ComplexGitSync\.git#[0-9a-f]{40}\n")  # the pin
 
     def test_lint_contract_matches_complexgitsync(self):
         with (ROOT / "ruff.toml").open("rb") as handle:
@@ -150,9 +152,11 @@ class EnvironmentAgreementTests(unittest.TestCase):
 
     def test_every_command_is_a_pixi_task(self):
         tasks = self.pixi["tasks"]
-        for name in ("cgs", "test", "lint", "contract-inspect", "identity-demo", "local-remote"):
+        self.assertEqual(tasks["cgs"]["cmd"], "python -m atcgs")
+        self.assertEqual(tasks["cgitsync"], "cgitsync")
+        for name in ("test", "contract-inspect", "identity-demo", "local-remote", "bump-version", "check-spectree"):
             with self.subTest(task=name):
-                self.assertTrue(tasks[name].startswith("python ") or name == "lint")
+                self.assertTrue(tasks[name].startswith("python "))
 
     def test_the_tree_requires_the_pixi_environment(self):
         python = self.pixi["dependencies"]["python"].removesuffix(".*")
@@ -160,6 +164,7 @@ class EnvironmentAgreementTests(unittest.TestCase):
         requirements = Requirements.from_cgs(CgsDocument.from_toml(path))
         self.assertEqual(requirements.environment_root, "root")
         self.assertIn("pixi.toml", requirements.manifest_patterns)
+        self.assertIn("pyproject.toml", requirements.manifest_patterns)
         tools = {item.name: item.minimum_version for item in requirements.dependencies}
         self.assertEqual(tools["python"], python)
         self.assertIn("pixi", tools)
@@ -185,7 +190,7 @@ class OpFrontierSharedTests(unittest.TestCase):
         document = CgsDocument.from_toml(path)
         document.validate()
         self.assertEqual(document.project_name, "ComplexGraphSync")
-        self.assertEqual(document.default_branch, "CGS-ALPHA")
+        self.assertEqual(document.default_branch, "HT-BETA")
 
     def test_workspace_spec_agrees_with_complexgitsync_copy(self):
         copy = ROOT / "ComplexGitSync" / "examples" / "cgs-opx.cgs"
@@ -246,7 +251,7 @@ class MolonariTwinTests(unittest.TestCase):
                 data, repos = self.load(name)
                 self.assertNotIn("environment", data)  # each repository keeps its own pixi.lock
                 gate = repos["github:flipoyo/atCGS"]
-                self.assertEqual((gate["relative_path"], gate["default_branch"], gate["private"]), (".atcgs", "CGS-ALPHA", True))
+                self.assertEqual((gate["relative_path"], gate["default_branch"], gate["private"]), (".atcgs", "HT-BETA", True))
                 self.assertNotIn("writable", gate)
                 memory = repos["github:flipoyo/.memory"]
                 self.assertTrue(memory["private"] and memory["writable"])

@@ -7,25 +7,28 @@ Its `OpFrontier` accepts exactly four case-sensitive System Layer selectors,
 selector, then passed unchanged to `ComplexGitSync.cli.main`, which routes
 mutating operations via `RoutedClient -> Op`.
 
-Inner version: `1.13.2-alpha` (SemVer 2.0.0; the ALPHA stage is the `-alpha`
-prerelease). Its single source is `atcgs.__version__`; `@cgs --version` prints it.
+Inner version: `1.14.0` (SemVer 2.0.0). Its single source is `atcgs.__version__`;
+`@cgs --version` prints it. The alpha line (`CGS-ALPHA`, `X.Y.Z-alpha`) ended at 1.13.2-alpha:
+since then atCGS is on `HT-BETA`, in plain SemVer. This file keeps its name.
 
 **Build name.** The project is `CGS`; its build is the executable in the Pixi
 environment, named `cgs` (`@cgs` and `cgitsync` are two names for that one
 build). The name is lower-case(project), or `build-name` when set, in
 `pixi.toml` `[tool.cgs]`. Commit subjects are `<build-name>-<version>`:
-`atcgs.commit_subject()`.
+`atcgs.commit_subject()`. The Python distribution is `atcgs` (`pyproject.toml`), whose
+console script is `cgs`.
 
 **Pixi only.** `@cgs` and the scripts refuse to start outside this repository's
 Pixi environment (`PIXI_PROJECT_ROOT`, exit `2`). `pixi.toml` keeps the pinned
 ComplexGitSync's channels, platforms, Python and tools, and `ruff.toml` its lint
 rules, so `@cgs` and `cgitsync` share one environment. Every command is a task:
-`cgs`, `test`, `lint`, `contract-inspect`, `identity-demo`, `local-remote`.
+`cgs`, `cgitsync`, `test`, `lint`, `contract-inspect`, `identity-demo`, `local-remote`,
+`deploy-keys`, and, in the development Operating Space only, `bump-version` and `check-spectree`.
 
 ```bash
 pixi install
 pixi run cgs --help
-pixi run cgs --version    # ComplexGraphSync 1.13.2-alpha (local, no cgitsync)
+pixi run cgs --version    # ComplexGraphSync 1.14.0 (local, no cgitsync)
 pixi run cgs OPX          # emits .gts OPX DEV .cgs (evidence: unverified)
 pixi run cgs DEV          # emits .cgs DEV USR .toml
 pixi run cgs USR          # emits .toml USR PUB .omniscience
@@ -36,13 +39,13 @@ ATCGS_AUTHORIZE=OPX pixi run cgs OPX bootstrap example.cgs
 ATCGS_AUTHORIZE=DEV pixi run cgs DEV status
 ATCGS_AUTHORIZE=DEV pixi run cgs DEV release freeze "ALPHA release" --dry-run
 ATCGS_AUTHORIZE=OPX,DEV pixi run cgs DEV .cgitsync   # resolve the PRIVATE mount
-ATCGS_AUTHORIZE=DEV pixi run cgs DEV env check --cgs examples/cgs-alpha.cgs
+ATCGS_AUTHORIZE=DEV pixi run cgs DEV env check --cgs .config/cgs-dev-beta.cgs
 # Identity and access (REFERENCE.md § 6); logins and passwords are asked, never passed:
 pixi run identity-demo                      # the whole flow on throwaway data
 pixi run local-remote                       # the same against a local sshd: DEV pushes, USR only fetches
 # The register is .cgitsync/.memory/.register (identity.jsonl + access.jsonl); ATCGS_REGISTER overrides it.
 ATCGS_AUTHORIZE=OPX pixi run cgs OPX init                  # prints the key to pin, then enrols OPX
-pixi run cgs DEV request req.json github:flipoyo/atCGS DEV  # new ssh key, sealed in your GLYPH
+pixi run cgs DEV request req.json github:flipoyo/atCGS DEV  # new ssh key, sealed in your UniversalKey
 ATCGS_AUTHORIZE=OPX pixi run cgs OPX admit req.json        # enrol + grant
 pixi run cgs DEV login cgs                                 # cgs.cgs + the DEV keys in a private agent
 pixi run test
@@ -77,35 +80,36 @@ asking for `.cgitsync`).
 ## The environment feature
 
 `cgitsync env show|check` reaches cgitsync through OpFrontier like any other
-verb (`OPX`/`DEV`, with `ATCGS_AUTHORIZE`). `examples/cgs-alpha.cgs` declares the
-`[environment]` (Python from `pixi.toml`, Git, Pixi, manifest `pixi.toml`,
+verb (`OPX`/`DEV`, with `ATCGS_AUTHORIZE`). `.config/cgs-dev-beta.cgs` declares the
+`[environment]` (Python from `pixi.toml`, Git, Pixi, manifests `pixi.toml` and `pyproject.toml`,
 `environment_root = "root"`), so the drift `env check` reports for @cgs is the
 one cgitsync reports for itself. `tests/test_layers.py` keeps it in step.
 
-## The workspace tree: cgs-alpha.cgs
+## The workspace tree: .config/cgs-dev-beta.cgs
 
-`POEX.cgs` at the root is the **PUB** install, the `install.cgs` of atCGS, and
-mounts nothing private. `examples/cgs-alpha.cgs` is the one tree the Owner installs: project
-`cgs` on `CGS-ALPHA`, the one branch of the whole alpha series. There is no level branch (`opx`,
-`dev`, `usr`) and no level file: what a DEV or a USR gets is the role template of
-`request --register` (TUTO 1 C2). The name is not a level file for ComplexGitSync, which reads
-`cgs-<xxx>.cgs` as branch `xxx` only for a three-character `xxx`.
+`.config/cgs-dev-beta.cgs` is the one tree the Owner installs, and the development Operating
+Space of atCGS: project `cgs` on `HT-BETA`, with the agentic layout of ComplexGitSync (as
+sshKeyGen and adminSys). There is no level branch (`opx`, `dev`, `usr`) and no level file: what a
+DEV or a USR gets is the role template of `request --register` (TUTO 1 C2). The name is not a
+level file for ComplexGitSync, which reads `<project>-<xxx>.cgs` as branch `xxx` only for a
+three-character `xxx`. There is no PUB install file any more: a plain clone of atCGS is one.
 
 | Mount | Owner |
 | --- | --- |
-| `.omniscience`: `github:flipoyo/omniscience`, the ledger, branch `cgs_CGS-ALPHA` | writable |
-| `.cgitsync/.memory`: `.register`, atCGS's master register (`ATCGS_REGISTER` overrides it) | writable |
+| `ComplexGitSync`: the tool, on `HT-BETA` | read-only |
+| `.omniscience`: `github:flipoyo/omniscience`, the ledger, branch `cgs_HT-BETA` | writable |
+| `.cgitsync/.memory`: `.register`, atCGS's master register (`ATCGS_REGISTER` overrides it), branch `ComplexGitSync_cgs_HT-BETA` | writable |
 | `.agent/.distant`: `.ticketing`, `DevSpec`, `DocSpec` | read-only |
-| `.agent/.local`: `.dev`, `.localSpec`, `.claude`, branch `cgs_CGS-ALPHA` | writable |
+| `.agent/.local`: `.dev`, `.localSpec`, `.claude`, branch `cgs_HT-BETA` | writable |
 
 ```bash
-pixi run cgitsync bootstrap examples/cgs-alpha.cgs cgs
+pixi run cgitsync bootstrap .config/cgs-dev-beta.cgs cgs
 ```
 
 The Operating Space reads `.omniscience` and `.cgitsync`. `.cgitsync` is not a
 mount: it is cgitsync's own directory, which no tree mounts ComplexGitSync into.
-The tree mounts ComplexGitSync at `./ComplexGitSync` instead, on `CGS-ALPHA`:
-it is the editable checkout of `@cgs/pixi.toml`, the development manifest.
+The tree mounts ComplexGitSync at `./ComplexGitSync` instead, read-only: atCGS runs the
+ComplexGitSync its `pixi.lock` pins, never this checkout.
 `.omniscience` holds the ledger at the tree's root, the way the gate holds the
 register in a GX4G Operating Space. The mount points are separate Git
 repositories, listed in `.gitignore` with `.cgitsync/`.
@@ -145,14 +149,13 @@ messages name the mount, never the repository. The PUBLIC view exposes only
 - `@cgs` does **not** create or verify Merkle roots, `.gts` proofs or PoE, and
   does not fetch GitRepos: mount resolution is declarative.
 - It does **not** implement CGS-BETA, GX4G or `*G` requestability.
-- PRIME G is `{NAME, NODE, EDGE, OP*}`. Existing CGS-ALPHA `Op` remains authoritative.
+- PRIME G is `{NAME, NODE, EDGE, OP*}`. ComplexGitSync's existing `Op` remains authoritative.
 - `cgitsync release freeze` tags `<project-name>-<version>`, where the version
   comes from the **target GitTree root's** `pixi.toml`, not `atCGS/pixi.toml`.
-  `--force-tag` is an existing CGS-ALPHA override, never set by the adapter.
-- The dependency is fixed to a reviewed CGS-ALPHA commit (ComplexGitSync 8.8.0,
-  `47d4100`) in the root `pixi.toml`; no unlocked branch update can silently replace
-  its invariants. `@cgs/pixi.toml` runs the `./ComplexGitSync` checkout instead.
-- `pixi.lock` is generated by `pixi install` against that pin and committed.
+  `--force-tag` is an existing ComplexGitSync override, never set by the adapter.
+- The dependency is ComplexGitSync on `HT-BETA`, declared once in `pyproject.toml`; the
+  committed `pixi.lock` pins its commit, so no branch update silently replaces its
+  invariants. `pixi update complexgitsync` moves the pin, on purpose.
 - Test `release freeze` in a disposable GitTree before permitting pushes to a
   production project. Even an accepted request can still fail safely inside
   `cgitsync` because of workspace/integrity/permission guards.

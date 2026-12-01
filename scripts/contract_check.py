@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atcgs import __version__, glyph, identity, pin, require_pixi  # noqa: E402  # single SemVer source of truth
+from atcgs import __version__, identity, pin, require_pixi, ukey  # noqa: E402  # single SemVer source of truth
 from atcgs.commands import ROLE_CODES  # noqa: E402
 from atcgs.journal import ROLES  # noqa: E402
 
@@ -66,10 +66,10 @@ FIXTURES = {
             ("KEY", "OPX", "CGS", "PUB"),
         )
     },
-    "glyph": {
+    "ukey": {
         "sequence": (
-            ("NAME", "GLYPH", "POEX", "OPX"),
-            ("NAME", "GLYPH", "PUB", ".toml"),
+            ("NAME", "UniversalKey", "POEX", "OPX"),
+            ("NAME", "UniversalKey", "PUB", ".toml"),
         )
     },
 }
@@ -110,8 +110,8 @@ def inspect(path=SPEC):
         "noncanonical frontiers",
     )
     demand("holder" not in data["key"] and "definition" not in data["key"],
-           "KEY no longer hashes a GLYPH (REFERENCE.md § 6)")
-    check_glyph(data["glyph"])
+           "KEY no longer hashes a UniversalKey (REFERENCE.md § 6)")
+    check_universal_key(data["ukey"])
     check_identity(data["identity"])
     return {
         "status": "VALIDATED_SYNTAX",
@@ -124,20 +124,20 @@ def inspect(path=SPEC):
         "frontier_rows": 2,
         "public_rows": 4,
         "key_rows": 2,
-        "glyph_rows": 2,
+        "ukey_rows": 2,
         "opx_pinned": pin.read(path.parent.parent if path.parent.name == "spec" else path.parent) is not None,
         "published": False,
     }
 
 
-def check_glyph(g):
-    """The [glyph] envelope must be the one atcgs.glyph seals."""
-    sizes = [len(glyph.MAGIC), 1, glyph.NONCE, glyph.PLAINTEXT, glyph.TAG]
-    demand(g["shape"] == [glyph.SIDE, glyph.SIDE] and g["bytes"] == glyph.GLYPH_BYTES, "incorrect GLYPH size")
-    demand(g["sizes"] == sizes and sum(sizes) == glyph.GLYPH_BYTES, "incorrect GLYPH layout")
-    demand(g["layout"][0] == glyph.MAGIC.decode() and g["aead"] == "ChaCha20-Poly1305", "incorrect GLYPH seal")
-    demand(g["growth"] == glyph.GROWTH and glyph.glyph_bytes(1) == glyph.GROWTH * glyph.GLYPH_BYTES, "incorrect GLYPH growth")
-    demand(g["published"] is False, "a GLYPH is never published")
+def check_universal_key(g):
+    """The [ukey] envelope must be the one atcgs.ukey seals."""
+    sizes = [len(ukey.MAGIC), 1, ukey.NONCE, ukey.PLAINTEXT, ukey.TAG]
+    demand(g["shape"] == [ukey.SIDE, ukey.SIDE] and g["bytes"] == ukey.UNIVERSAL_KEY_BYTES, "incorrect UniversalKey size")
+    demand(g["sizes"] == sizes and sum(sizes) == ukey.UNIVERSAL_KEY_BYTES, "incorrect UniversalKey layout")
+    demand(g["layout"][0] == ukey.MAGIC.decode() and g["aead"] == "ChaCha20-Poly1305", "incorrect UniversalKey seal")
+    demand(g["growth"] == ukey.GROWTH and ukey.universal_bytes(1) == ukey.GROWTH * ukey.UNIVERSAL_KEY_BYTES, "incorrect UniversalKey growth")
+    demand(g["published"] is False, "a UniversalKey is never published")
 
 
 def check_identity(i):

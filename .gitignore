@@ -22,3 +22,11 @@ molo.json
 molo-gate.json
 hrdw-opx.json
 twx-opx.json
+# a UniversalKey is never committed (AdditionalSpecs S7); the genkey test fixture is public test data
+*.ukey
+*.glyph
+!tests/fixtures/*.ukey
+# cgitsync state of a `cgitsync validate` run on .config/
+.config/.cgitsync/
+.pytest_cache/
+.ruff_cache/

@@ -21,19 +21,26 @@ pixi run cgs --help
 
 ```
 
-One command, `pixi run cgs …`, over two manifests:
+One command, `pixi run cgs …` (or `cgs`, the console script of the `atcgs` package), over one
+manifest and one environment:
 
-| Manifest | ComplexGitSync | Used where |
-|---|---|---|
-| `pixi.toml` | pinned (git rev) | any install of atCGS, a project's read-only gate (`.atcgs`) included |
-| `@cgs/pixi.toml` | `./ComplexGitSync`, editable | the development Operating Space, where atCGS and ComplexGitSync are developed together |
+| Manifest | Declares |
+|---|---|
+| `pyproject.toml` | the package `atcgs` (the distribution), its command `cgs`, and its dependencies: `cryptography`, and ComplexGitSync from git on `HT-BETA` |
+| `pixi.toml` | the environment: atCGS installed editable, `gh`, `openssh`, and the tasks (`cgs`, `cgitsync`, `test`, `lint`, …) |
 
-`pixi run cgs` (`scripts/cgs.py`) hands over to `@cgs/pixi.toml` wherever `./ComplexGitSync`
-is checked out, and runs atCGS on the pinned ComplexGitSync anywhere else; `ATCGS_PINNED=1`
-keeps the pinned one. The root manifest never names `./ComplexGitSync`, so a clone without it
-installs with a plain `pixi install`. The other tasks of `@cgs/` run with `-m`
-(`pixi run -m @cgs test`). A test keeps the two manifests equal but for the ComplexGitSync source
-and the `cgs` task.
+`pixi.lock` pins the ComplexGitSync commit; `pixi update complexgitsync` moves it to the tip of
+`HT-BETA`. The `./ComplexGitSync` of the workspace is a read-only mount: atCGS never runs it.
+The same manifest serves every install of atCGS, a project's read-only gate (`.atcgs`) included.
+
+**Developing atCGS** happens in its workspace, `.config/cgs-dev-beta.cgs`, which mounts the
+agentic layer under `.agent/` (specs, tickets, the release scripts). `CLAUDE.md` at the root is
+the map. Two tasks need that private layer and fail in a plain clone:
+
+```bash
+pixi run bump-version {major,minor,patch} [--pre STAGE] [--release] [--dry-run]
+pixi run check-spectree    # every spec reachable from CLAUDE.md, every rule in the digest
+```
 
 
 ## 2. What runs today
@@ -44,9 +51,9 @@ and the `cgs` task.
 | OpFrontier transitions `.gts OPX DEV .cgs`, `.cgs DEV USR .toml`, `.toml USR PUB .omniscience` | `pixi run cgs DEV` | `test_atcgs`, `contract-inspect` |
 | Identity key from login and password (Argon2id, Ed25519) | `@cgs … request`, `@cgs … login` | `test_identity_layer` |
 | Journals: who exists, and who holds which role on which repo | `@cgs OPX init`, `admit`, `revoke` | `test_identity_layer` |
-| GLYPH: a user's ssh keys sealed in 8 192 bytes, growing x4 when full | `@cgs … request` | `test_identity_layer` |
+| UniversalKey: a user's ssh keys sealed in 8 192 bytes, growing x4 when full | `@cgs … request` | `test_identity_layer` |
 | Session: keys in a private ssh-agent, one key per repo, never `~/.ssh` | `@cgs DEV login TWIN <op>` | `test_identity_layer`, `local-remote` |
-| Workspace tree `examples/cgs-alpha.cgs` (project `cgs`, branch `CGS-ALPHA`) | `pixi run cgitsync validate examples/cgs-alpha.cgs` | `test_layers` |
+| Workspace tree `.config/cgs-dev-beta.cgs` (project `cgs`, branch `HT-BETA`) | `pixi run cgitsync validate .config/cgs-dev-beta.cgs` | `test_layers` |
 | Workspace tree `examples/ComplexGraphSync.cgs` | `pixi run cgitsync validate examples/ComplexGraphSync.cgs` | `test_layers` |
 | GitHub deploy keys as commands (printed, not run), all or per repo | `pixi run deploy-keys [--repo github:o/n]` | `test_identity_layer` |
 | Identities published to `.omniscience` (branch `CGS-MOLO`) from a throwaway worktree | `@cgs OPX publish` | `test_project_register` |
@@ -54,7 +61,7 @@ and the `cgs` task.
 | The MOLONARI twins, each with atCGS as its gate: MOLO-HRDW, MOLO-DATA, MOLO-CMPT, MOLO-TWX | `pixi run cgitsync validate examples/molo_twx.cgs` | `test_layers` |
 | Enrol an identity in the master register only, no grant | `@cgs OPX enrol REQUEST` | `test_project_register` |
 | A session also loads its UID's read-only USR grants (a DEV reads a twin's gate) | `@cgs DEV login TWIN <op>` | `test_project_register`, `test_identity_layer` |
-| One repository's branch fast-forwarded on its remote (CGS-ALPHA → main), never forced | `@cgs OPX login TWIN promote DIR FROM TO` | `test_project_register` |
+| One repository's branch fast-forwarded on its remote (HT-BETA → main), never forced | `@cgs OPX login TWIN promote DIR FROM TO` | `test_project_register` |
 
 ## 3. Levels
 
@@ -71,8 +78,8 @@ four-bit vector over (NAME, NODE, EDGE, OP):
 
 PUB is the absence of a grant. A UID with no grant on a repo is PUB on that repo.
 
-There is no level tree and no level branch: the whole alpha series is on `CGS-ALPHA`, and the one
-workspace file is `examples/cgs-alpha.cgs`. What a DEV or a USR gets is the role template of
+There is no level tree and no level branch: atCGS is on `HT-BETA` (the alpha line, `CGS-ALPHA`,
+ended at 1.13.2-alpha), and the one workspace file is `.config/cgs-dev-beta.cgs`. What a DEV or a USR gets is the role template of
 `request --register`.
 
 ## 4. The BIOS declaration
@@ -109,11 +116,11 @@ Run each command as `pixi run cgs <LAYER> ...`.
 
 | Command | Effect | Who may run it |
 |---|---|---|
-| `OPX init [PROJECT] [--plan] [--from PATH]` | Makes this machine OPX, from any state, in one run: a new atCGS pins the key (`spec/opx.toml`, append only), enrols, makes and grants the workspace's keys, installs the deploy keys, pushes; a pinned machine without a GLYPH rebuilds it (`--from` takes a copy); `PROJECT` makes the Owner OPX of that project, reusing the keys the GLYPH holds. Refuses another login once a key is pinned, and an atCGS behind `origin/CGS-ALPHA`. | OPX, with `ATCGS_AUTHORIZE=OPX` |
-| `<LAYER> request OUT REPO ROLE …` | Generates one ssh key per repo, seals them in the user's GLYPH, and writes `OUT` with the public keys and the proof. | any user |
+| `OPX init [PROJECT] [--plan] [--from PATH]` | Makes this machine OPX, from any state, in one run: a new atCGS pins the key (`spec/opx.toml`, append only), enrols, makes and grants the workspace's keys, installs the deploy keys, pushes; a pinned machine without a UniversalKey rebuilds it (`--from` takes a copy); `PROJECT` makes the Owner OPX of that project, reusing the keys the UniversalKey holds. Refuses another login once a key is pinned, and an atCGS behind `origin/HT-BETA`. | OPX, with `ATCGS_AUTHORIZE=OPX` |
+| `<LAYER> request OUT REPO ROLE …` | Generates one ssh key per repo, seals them in the user's UniversalKey, and writes `OUT` with the public keys and the proof. | any user |
 | `<LAYER> request --register P=R [--name N] OUT.toml` | The same for whole projects: the repositories come from the project's `.cgs` and the role template (atCGS and omniscience are USR). `OUT.toml` is the registration file for the Owner. | any user |
-| `<LAYER> user-credential [--json] [--probe] [--tree PATH]` | Reads your GLYPH (keys, fingerprints, room), every register under `~/.cgs` (or `--tree`) that knows your uid, and gives a verdict per (repository, role): `ok`, `no key`, `not admitted`, `revoked`, `refused by GitHub` (`--probe`). Read only. Exit 0 when every grant is `ok`. | any user |
-| `<LAYER> generate-glyph [--from PATH] [--tree PATH]... [--out FILE] [--plan]` | Gets a GLYPH back. `--from` takes a copy that opens with this login. Otherwise keeps the keys the GLYPH has that match a grant and makes new ones for the rest; the atCGS OPX then rekeys the registers (`Register.rekey`), installs the new deploy keys, pushes the registers and deletes the old deploy keys; anyone else gets a request file for `OPX admit`. A repository gone from GitHub gets no key and its grants are revoked. | any user |
+| `<LAYER> user-credential [--json] [--probe] [--tree PATH]` | Reads your UniversalKey (keys, fingerprints, room), every register under `~/.cgs` (or `--tree`) that knows your uid, and gives a verdict per (repository, role): `ok`, `no key`, `not admitted`, `revoked`, `refused by GitHub` (`--probe`). Read only. Exit 0 when every grant is `ok`. | any user |
+| `<LAYER> generate-ukey [--from PATH] [--tree PATH]... [--out FILE] [--plan]` | Gets a UniversalKey back. `--from` takes a copy that opens with this login. Otherwise keeps the keys the UniversalKey has that match a grant and makes new ones for the rest; the atCGS OPX then rekeys the registers (`Register.rekey`), installs the new deploy keys, pushes the registers and deletes the old deploy keys; anyone else gets a request file for `OPX admit`. A repository gone from GitHub gets no key and its grants are revoked. | any user |
 | `OPX intake [FOLDER]` | Verifies every registration file of `~/.cgs/registration/` (or `ATCGS_REGISTRATION`) and writes the day's list in `~/.cgs/intake/` (or `ATCGS_INTAKE`). No password. | OPX |
 | `OPX onboard LIST [--plan]` | For the confirmed persons of the list: enrol, publish, pull `.omniscience` in each project tree, admit, install the deploy keys with `gh`, commit and push the register alone. One password prompt. `--plan` writes nothing. | OPX, master register |
 | `OPX enrol OUT` | Enrols the user only, in the master register; grants nothing. | OPX, master register |
@@ -159,13 +166,13 @@ A session runs these steps in order (`atcgs/session.py`):
 2. Checks the identity journal: the UID is enrolled and not revoked.
 3. Proves possession: the UID's key signs a fresh challenge, which is verified.
 4. Reads the access journal: the repos where the UID holds this level.
-5. Opens the GLYPH and matches each granted repo by ssh fingerprint.
+5. Opens the UniversalKey and matches each granted repo by ssh fingerprint.
 6. Starts a private `ssh-agent` in a 0700 directory and loads only those keys.
 7. Runs the command with `GIT_SSH_COMMAND` pointing at a wrapper. The wrapper offers
    each repo its own key, and never `~/.ssh` (`-F /dev/null`).
 8. Empties the agent, kills it and removes its directory, also when a step fails.
 
-## 6. Identity, journals and GLYPH
+## 6. Identity, journals and UniversalKey
 
 - **Identity.** `IDSEED = Argon2id(password, "atCGS/id/v1/<profile>/<login>")`, from
   which an Ed25519 key pair is derived. `UID = sha256(IDPUB)`. The profile `real` uses
@@ -184,11 +191,15 @@ A session runs these steps in order (`atcgs/session.py`):
   key. A project register that holds a line the published copy lacks is refused, never merged.
   Identity is global; `access.jsonl` is local to the project. `login` refuses when `CGSHOME` names
   another tree.
-- **GLYPH.** 8 192 bytes at level 0 (`GLYPH_BYTES`); each further level is 4 times larger (32 KiB, 128 KiB, ... up to level 4), chosen by `seal` as the smallest the keys fit in, never smaller than the GLYPH it replaces, and read back from the file length. Level 0 layout: `"CGSG" | version | nonce | ChaCha20-Poly1305 ciphertext | tag`,
+- **UniversalKey.** 8 192 bytes at level 0 (`UNIVERSAL_KEY_BYTES`); each further level is 4 times larger (32 KiB, 128 KiB, ... up to level 4), chosen by `seal` as the smallest the keys fit in, never smaller than the UniversalKey it replaces, and read back from the file length. Level 0 layout: `"CGSG" | version | nonce | ChaCha20-Poly1305 ciphertext | tag`,
   keyed by HKDF of the IDSEED. It holds the user's private ssh keys, one per (repo, role),
   zero-padded to a fixed length. Without the login and password it is noise, and one
-  flipped bit makes it refuse. It is written to `~/.cgs/.glyph/<UID>.glyph`
-  (`ATCGS_GLYPHS` overrides the folder).
+  flipped bit makes it refuse. It is written to `~/.cgs/.ukey/<UID>.ukey`
+  (`ATCGS_UKEYS` overrides the folder), the same file genkey (sshKeyGen ≥ 1.0.0) reads and
+  writes: one file, two tools. Its bytes keep their HKDF info `atCGS/glyph/v1` and their magic
+  `CGSG`, so a file written before the rename opens unchanged. Up to 1.13.2-alpha it was called
+  GLYPH and lived at `~/.cgs/.glyph/<UID>.glyph` (`ATCGS_GLYPHS`); the first command that needs it
+  moves it once to the new place, and says so.
 - **Deploy keys.** `pixi run deploy-keys` prints one `gh api` command per active GitHub
   grant. It runs nothing.
 
@@ -198,12 +209,12 @@ and that projection is not built (§ 8).
 
 ## 7. Removed in 1.6.0: POEX and EOPX
 
-Version 1.5.0-alpha had two C microcodes, `poex` (XOR zero count of two GLYPHs) and
-`eopx` (SEED to GLYPH), the `@cgs … prove` verb, and a 4×256 packet simulator. They are
+Version 1.5.0-alpha had two C microcodes, `poex` (XOR zero count of two UniversalKeys) and
+`eopx` (SEED to UniversalKey), the `@cgs … prove` verb, and a 4×256 packet simulator. They are
 removed. Their last state is commit `4e3ec5e` (subject `cgs-1.5.0-alpha`); no tag exists for it.
 
-They were replaced because the 1.5 GLYPH was derived from a secret, so proving an
-identity meant sending that secret. The 256×256-bit size survives as the GLYPH size.
+They were replaced because the 1.5 UniversalKey was derived from a secret, so proving an
+identity meant sending that secret. The 256×256-bit size survives as the UniversalKey size.
 The 4-bit codes survive as the level codes of § 3.
 
 ## 8. Not implemented yet
@@ -231,14 +242,18 @@ The 4-bit codes survive as the level codes of § 3.
 
 | Path | Contents |
 |---|---|
-| `atcgs/` | the package: `identity`, `journal`, `glyph`, `session`, `commands`, `registration`, `onboard`, `credential`, `glyphgen`, `ownerinit`, `pin`; the `@cgs` entry point in `__init__` |
-| `spec/contracts.toml` | the BIOS, frontier, identity and GLYPH rows that `contract-inspect` checks |
-| `examples/cgs-{opx,dev,usr}.cgs` | the three level trees, named by level (§ 3) |
-| `examples/ComplexGraphSync.cgs` | the workspace tree this repository is developed in |
-| `POEX.cgs` | the PUB install: the public root and nothing private |
+| `atcgs/` | the package: `identity`, `journal`, `ukey`, `session`, `commands`, `registration`, `onboard`, `credential`, `ukeygen`, `ownerinit`, `pin`; the `@cgs` entry point in `__init__` |
+| `pyproject.toml`, `pixi.toml` | the package and the environment (§ 1) |
+| `spec/contracts.toml` | the BIOS, frontier, identity and UniversalKey rows that `contract-inspect` checks |
+| `.config/cgs-dev-beta.cgs` | the workspace: atCGS on `HT-BETA`, its memory, ledger, ComplexGitSync (read-only) and the agentic mounts (§ 1) |
+| `examples/ComplexGraphSync.cgs` | the dogfooding twin of atCGS's own development |
+| `examples/molo_hrdw.cgs`, `molo_data.cgs`, `molo_cmpt.cgs`, `molo_twx.cgs` | the MOLONARI twins, each with atCGS as its gate `.atcgs` |
+| `examples/registration.toml` | an example registration file (`request --register`) |
 | `scripts/` | `contract_check.py`, `identity_demo.py`, `local_remote.py`, `deploy_keys.py` |
-| `tests/` | the suite; `pixi run test` runs only these |
+| `tests/` | the suite; `pixi run test` runs only these. `test_docs` fails when this reference misses a verb, an operation, a module, a script or a `.cgs` |
 | `TUTOS/` | the two tutorials (operate a project; omniscience) and this reference |
+| `CLAUDE.md`, `AGENT.md` | links into `.agent/.local/.claude/`, the map of the development work |
+| `CHANGELOG.md` | what each release changed |
 
 `.cgitsync/` and `.omniscience/` are mounts of the workspace tree. They are not part
 of this repository's history.
@@ -248,7 +263,7 @@ of this repository's history.
 - ComplexGitSync #193: https://github.com/flipoyo/ComplexGitSync/issues/193
 - atCGS #2: https://github.com/flipoyo/atCGS/issues/2
 - atCGS PR #1: https://github.com/flipoyo/atCGS/pull/1
-- Open planning tickets are in `local/.dev/.ticket/openTickets/` and are not published.
+- Planning tickets are in the private `.agent/.local/.dev/DevTickets/` of the workspace and are not published.
 
 ## 11. Operating a project: the details behind TUTO 1
 
@@ -267,47 +282,47 @@ Run again, it changes nothing.
 
 | The machine is | `OPX init` does |
 |---|---|
-| a new atCGS, no key pinned | installs the workspace if missing (`cgitsync bootstrap examples/cgs-alpha.cgs`, https); makes the key and pins it in `spec/opx.toml`; enrols it in the master register; one ssh key per repository, sealed in the GLYPH; OPX grants; deploy keys on GitHub; commits and pushes pin and register; publishes the identities |
-| another machine, already OPX | rebuilds the GLYPH for the access already held (`--from PATH` reuses a copy; otherwise new keys, registers and GitHub updated, old deploy keys removed last). Never enrols again |
+| a new atCGS, no key pinned | installs the workspace if missing (`cgitsync bootstrap .config/cgs-dev-beta.cgs`, https); makes the key and pins it in `spec/opx.toml`; enrols it in the master register; one ssh key per repository, sealed in the UniversalKey; OPX grants; deploy keys on GitHub; commits and pushes pin and register; publishes the identities |
+| another machine, already OPX | rebuilds the UniversalKey for the access already held (`--from PATH` reuses a copy; otherwise new keys, registers and GitHub updated, old deploy keys removed last). Never enrols again |
 | everything in order | prints the `user-credential` table, changes nothing |
 | a key pinned, another login | refuses: there is one OPX |
 
 *Pinning* appends the public key to `spec/opx.toml` (earlier blocks stay as history) and pushes it, so every
 gate knows who the Owner is: a register line is trusted only if signed by that key. The master register,
 `.cgitsync/.memory/.register/identity.jsonl`, is the only place where people are enrolled; project
-registers copy it. `init` refuses from an atCGS behind `CGS-ALPHA` (`git pull` first). A push of atCGS
+registers copy it. `init` refuses from an atCGS behind `origin/HT-BETA` (`git pull` first). A push of atCGS
 itself is refused while `pixi run test` fails (`ATCGS_SKIP_TESTS=1` skips it).
 
 `OPX init PROJECT` installs the project tree when there is none (as `cgitsync bootstrap` would), grants
-OPX on every repository of its `.cgs`, reuses the GLYPH keys already held for the same repository and
+OPX on every repository of its `.cgs`, reuses the UniversalKey keys already held for the same repository and
 role (atCGS, omniscience and `.memory` are shared with the workspace), installs the new deploy keys and
 pushes the project register.
 
 ### `user-credential`
 
-Read-only; one password. Prints the uid, the GLYPH fill, each register, then one row per repository and
+Read-only; one password. Prints the uid, the UniversalKey fill, each register, then one row per repository and
 role:
 
 | Verdict | Means | Do |
 |---|---|---|
-| `ok` | granted, key in the GLYPH | nothing |
-| `no key` | granted, key not in the GLYPH (or `glyph MISSING`) | `OPX init` / `generate-glyph` |
-| `not admitted` | key in the GLYPH, granted nowhere | `admit` it, or ignore |
+| `ok` | granted, key in the UniversalKey | nothing |
+| `no key` | granted, key not in the UniversalKey (or `ukey MISSING`) | `OPX init` / `generate-ukey` |
+| `not admitted` | key in the UniversalKey, granted nowhere | `admit` it, or ignore |
 | `revoked` | identity revoked | ask the Owner |
 | `refused by GitHub` | with `--probe`: deploy key not on GitHub | `OPX init` installs it again |
 
 `--probe` runs one `git ls-remote` per key through the session; `--json` prints data; `--tree PATH`
-reads one tree. Exit 0 when every grant is `ok`. `OPX onboard` runs it first and stops if the GLYPH is
+reads one tree. Exit 0 when every grant is `ok`. `OPX onboard` runs it first and stops if the UniversalKey is
 missing or a memory/omniscience grant has no key.
 
-### A lost GLYPH
+### A lost UniversalKey
 
-Private keys exist only in the GLYPH; registers and GitHub hold public halves. The Owner runs `OPX init`;
-anyone else `cgs <ROLE> generate-glyph [--from PATH | --plan]`. It keeps the keys that still match a
+Private keys exist only in the UniversalKey; registers and GitHub hold public halves. The Owner runs `OPX init`;
+anyone else `cgs <ROLE> generate-ukey [--from PATH | --plan]`. It keeps the keys that still match a
 grant, makes the rest, seals them (old file kept as `.bak`). For the Owner it replaces register keys and
 deploy keys, deleting old ones last, so a failed run is repeated as is. Others get
-`~/glyph-request-<uid>.json` to send to the Owner (`OPX admit` replaces the key). A repository gone from
-GitHub gets no key and its grant is revoked. A GLYPH this login cannot open is never overwritten. Sizes:
+`~/ukey-request-<uid>.json` to send to the Owner (`OPX admit` replaces the key). A repository gone from
+GitHub gets no key and its grant is revoked. A UniversalKey this login cannot open is never overwritten. Sizes:
 § 6.
 
 ### Registration (`request --register`)

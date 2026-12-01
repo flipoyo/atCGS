@@ -32,7 +32,7 @@ KDF_PROFILES: Mapping[str, tuple[int, int, int]] = {
 }
 PROFILE_ENV = "ATCGS_KDF_PROFILE"
 SALT_PREFIX = "atCGS/id/v1/"
-GLYPH_INFO = b"atCGS/glyph/v1"
+UNIVERSAL_KEY_INFO = b"atCGS/glyph/v1"
 
 
 def profile_from_env(env: Mapping[str, str] | None = None) -> str:
@@ -78,9 +78,9 @@ class Identity:
     def sign(self, data: bytes) -> bytes:
         return Ed25519PrivateKey.from_private_bytes(self._seed).sign(data)
 
-    def glyph_key(self) -> bytes:
-        """The 32-byte key that seals and opens this user's GLYPH."""
-        return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=GLYPH_INFO).derive(self._seed)
+    def universal_seal_key(self) -> bytes:
+        """The 32-byte key that seals and opens this user's UniversalKey."""
+        return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=UNIVERSAL_KEY_INFO).derive(self._seed)
 
     def __repr__(self) -> str:
         return f"Identity(uid={self.uid})"
