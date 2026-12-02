@@ -62,7 +62,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda
-      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#7f095c430b1bcd891014abb67fed1ab061f4ccff
+      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#14e5750b762739980df2eb294d3812c507a60aeb
       - pypi: https://files.pythonhosted.org/packages/c7/18/c86eb8e0202e32dd3df50d43d7ff9854f8e0603945ff398974c1d91ac1ef/tomli_w-1.2.0-py3-none-any.whl
       - pypi: ./
       osx-arm64:
@@ -106,7 +106,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
-      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#7f095c430b1bcd891014abb67fed1ab061f4ccff
+      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#14e5750b762739980df2eb294d3812c507a60aeb
       - pypi: https://files.pythonhosted.org/packages/c7/18/c86eb8e0202e32dd3df50d43d7ff9854f8e0603945ff398974c1d91ac1ef/tomli_w-1.2.0-py3-none-any.whl
       - pypi: ./
       win-64:
@@ -146,7 +146,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/win-64/vc-14.5-ha367084_42.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/vc14_runtime-14.51.36247-habf1de7_42.conda
       - conda: https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.51.36247-habf1de7_42.conda
-      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#7f095c430b1bcd891014abb67fed1ab061f4ccff
+      - pypi: git+https://github.com/flipoyo/ComplexGitSync.git#14e5750b762739980df2eb294d3812c507a60aeb
       - pypi: https://files.pythonhosted.org/packages/c7/18/c86eb8e0202e32dd3df50d43d7ff9854f8e0603945ff398974c1d91ac1ef/tomli_w-1.2.0-py3-none-any.whl
       - pypi: ./
 packages:
@@ -177,8 +177,8 @@ packages:
   timestamp: 1784221492234
 - pypi: ./
   name: atcgs
-  version: 1.14.0
-  sha256: 2397bcb7979d979d875d81cc5f659189e0021cea7609aa2fb8cc815584c4e2f4
+  version: 1.14.1
+  sha256: b3ced35c65ce25bdc449c006dcdd1254c46f1bb7501f1ce19d922f63d3d2ad07
   requires_dist:
   - cryptography>=44
   - complexgitsync @ git+https://github.com/flipoyo/ComplexGitSync.git@HT-BETA
@@ -292,9 +292,9 @@ packages:
   - pkg:pypi/colorama?source=hash-mapping
   size: 27011
   timestamp: 1733218222191
-- pypi: git+https://github.com/flipoyo/ComplexGitSync.git#7f095c430b1bcd891014abb67fed1ab061f4ccff
+- pypi: git+https://github.com/flipoyo/ComplexGitSync.git#14e5750b762739980df2eb294d3812c507a60aeb
   name: complexgitsync
-  version: 8.18.1
+  version: 9.0.1
   requires_dist:
   - tomli-w>=1.0,<2
   - pyyaml>=6,<7 ; extra == 'yaml'

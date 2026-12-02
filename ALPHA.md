@@ -7,7 +7,7 @@ Its `OpFrontier` accepts exactly four case-sensitive System Layer selectors,
 selector, then passed unchanged to `ComplexGitSync.cli.main`, which routes
 mutating operations via `RoutedClient -> Op`.
 
-Inner version: `1.14.0` (SemVer 2.0.0). Its single source is `atcgs.__version__`;
+Inner version: `1.14.1` (SemVer 2.0.0). Its single source is `atcgs.__version__`;
 `@cgs --version` prints it. The alpha line (`CGS-ALPHA`, `X.Y.Z-alpha`) ended at 1.13.2-alpha:
 since then atCGS is on `HT-BETA`, in plain SemVer. This file keeps its name.
 
@@ -28,7 +28,7 @@ rules, so `@cgs` and `cgitsync` share one environment. Every command is a task:
 ```bash
 pixi install
 pixi run cgs --help
-pixi run cgs --version    # ComplexGraphSync 1.14.0 (local, no cgitsync)
+pixi run cgs --version    # ComplexGraphSync 1.14.1 (local, no cgitsync)
 pixi run cgs OPX          # emits .gts OPX DEV .cgs (evidence: unverified)
 pixi run cgs DEV          # emits .cgs DEV USR .toml
 pixi run cgs USR          # emits .toml USR PUB .omniscience

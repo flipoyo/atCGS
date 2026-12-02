@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agent/.local/.dev/scripts"))
 from contract_check import FIXTURES, inspect  # noqa: E402
 
 SPEC = Path(__file__).resolve().parents[1] / "spec/contracts.toml"

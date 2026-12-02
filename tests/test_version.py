@@ -12,7 +12,7 @@ from pathlib import Path
 from atcgs import SYSTEM, __version__, run
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / ".agent/.local/.dev/scripts"))
 from contract_check import inspect  # noqa: E402
 
 # Official SemVer 2.0.0 regex (https://semver.org/#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string).

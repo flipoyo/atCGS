@@ -22,7 +22,7 @@ from ComplexGitSync.orchestre.op_levels import LEVELS
 
 # Inner SemVer 2.0.0 of ComplexGraphSync/@cgs: the single source of truth that
 # pyproject.toml, pixi.toml, spec/contracts.toml and the docs must match.
-__version__ = "1.14.0"
+__version__ = "1.14.1"
 SYSTEM = f"ComplexGraphSync {__version__}"
 
 # PRIME G is an ontology, not an alternate implementation of CGS invariants.

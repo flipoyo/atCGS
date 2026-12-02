@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "atcgs"
-version = "1.14.0"  # SemVer 2.0.0; must equal atcgs.__version__ and pixi.toml
+version = "1.14.1"  # SemVer 2.0.0; must equal atcgs.__version__ and pixi.toml
 description = "atCGS: the gate of an Operating Space synchronised by ComplexGitSync"
 readme = "README.md"
 license = "Apache-2.0"

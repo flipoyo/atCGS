@@ -86,7 +86,7 @@ ended at 1.13.2-alpha), and the one workspace file is `.config/cgs-dev-beta.cgs`
 
 The BIOS is a **declaration**. Nothing reads it at start-up, and no code boots from it.
 `pixi run contract-inspect` checks its form against `spec/contracts.toml`: each row
-must match the fixture in `scripts/contract_check.py`, in the same order.
+must match the fixture in `contract_check.py` (in the private `.dev` mount, under `scripts/`), in the same order.
 
 | Section of `spec/contracts.toml` | Rows | What it is |
 |---|---|---|
@@ -249,7 +249,7 @@ The 4-bit codes survive as the level codes of § 3.
 | `examples/ComplexGraphSync.cgs` | the dogfooding twin of atCGS's own development |
 | `examples/molo_hrdw.cgs`, `molo_data.cgs`, `molo_cmpt.cgs`, `molo_twx.cgs` | the MOLONARI twins, each with atCGS as its gate `.atcgs` |
 | `examples/registration.toml` | an example registration file (`request --register`) |
-| `scripts/` | `contract_check.py`, `identity_demo.py`, `local_remote.py`, `deploy_keys.py` |
+| `scripts/` | `identity_demo.py`, `local_remote.py`, `deploy_keys.py` |
 | `tests/` | the suite; `pixi run test` runs only these. `test_docs` fails when this reference misses a verb, an operation, a module, a script or a `.cgs` |
 | `TUTOS/` | the two tutorials (operate a project; omniscience) and this reference |
 | `CLAUDE.md`, `AGENT.md` | links into `.agent/.local/.claude/`, the map of the development work |

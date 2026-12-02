@@ -1,6 +1,6 @@
 # TUTO 1 — Operate a new project: who does what
 
-**atCGS 1.14.0, 2026-11-09.** Example: the MOLONARI hardware twin, `MOLO-HRDW`. Parts A and B
+**atCGS 1.14.1, 2026-11-09.** Example: the MOLONARI hardware twin, `MOLO-HRDW`. Parts A and B
 ran on 2026-11-05; Part C is covered by tests only. Explanations are in
 [REFERENCE § 11](operator/REFERENCE.md#11-operating-a-project-the-details-behind-tuto-1).
 

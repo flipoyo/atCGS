@@ -5,6 +5,18 @@ Versions follow [Semantic Versioning](https://semver.org). The version is writte
 documents; `tests/test_version.py` keeps them equal. Up to 1.13.2-alpha the history is in the
 commit subjects (`cgs-<version> ...`).
 
+## 1.14.1
+
+- **Dev tooling moved.** `contract_check.py` leaves `scripts/` for the private `.dev` mount
+  (`.agent/.local/.dev/scripts/`), next to `bump_version.py`; `pixi run contract-inspect` and
+  the tests follow it. New `pixi run agentic` (`--help` lists the owner commands, `--check`
+  compares them with the orders in `CLAUDE.md`), run by `check-spectree`.
+- **Agent layer.** Follows the shared patterns of 2026-12-02: the owner commands
+  `transfer ticket`, `write DevPlanTicket` and `plan`, the rule that nobody writes outside the
+  Operating Space, and commit messages without apostrophe, double quote, backtick or `$`.
+  `update agent` now also finds a shared mount that was cloned afresh and is newer than the
+  local level. No change under `atcgs/`.
+
 ## 1.14.0
 
 atCGS leaves the alpha line: it is on `HT-BETA`, in plain SemVer. This release breaks the
