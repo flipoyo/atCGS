@@ -50,10 +50,10 @@ repos = [
 class CountingPrompter(FakePrompter):
     """A FakePrompter that counts how many times a login and a password were asked."""
 
-    asked = 0
+    count = 0
 
     def identity(self, who, confirm=False):
-        self.asked += 1
+        self.count += 1
         return super().identity(who, confirm)
 
 
@@ -167,7 +167,7 @@ class OnboardTests(Setup):
         before = (self.master.identity.path.read_bytes(), git(self.tree / ".cgitsync" / ".memory", "status", "--short"))
         onboarding = self.onboarding(CountingPrompter("nobody", "x"))
         plan = onboarding.run(AUTH, path, plan_only=True)
-        self.assertEqual(self.prompter.asked, 0)  # a plan asks no password
+        self.assertEqual(self.prompter.count, 0)  # a plan asks no password
         self.assertEqual({(r["person"], r["enrol"], r["grant"], r["github"]) for r in plan["plan"]},
                          {("Bob", "to do", "to do", "keys to add"), ("Chloe", "to do", "to do", "keys to add")})
         self.assertEqual(before, (self.master.identity.path.read_bytes(),
@@ -213,7 +213,7 @@ class OnboardTests(Setup):
         path = self.two_people()
         out = self.run_onboard(path)
         self.assertEqual(out["failed"], [])
-        self.assertEqual(self.prompter.asked, 1)  # the OPX login and password, once
+        self.assertEqual(self.prompter.count, 1)  # the OPX login and password, once
         self.assertEqual(len(self.prompter.shown), 1)  # the plan, before the `y`
         state = Register(self.ws / ".cgitsync" / ".memory" / ".register", OPX.pub).state()
         self.assertTrue(state.is_active(BOB.uid) and state.is_active(CHLOE.uid))

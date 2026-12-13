@@ -1,8 +1,6 @@
 """Validate the typed POEX descriptor without invoking the engine."""
-# ruff: noqa: I001
 import unittest
 
-import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
 from atcgs.frontier import OpFrontier
 
 

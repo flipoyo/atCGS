@@ -1,5 +1,4 @@
 """Logging rules of AdditionalSpecs 8.5: no secret in any record, print only in cli.py and prompter.py."""
-# ruff: noqa: I001
 
 from __future__ import annotations
 
@@ -9,12 +8,12 @@ import logging
 import re
 from pathlib import Path
 
-import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
 import pytest
+from fakes import FakePrompter
+
 from atcgs import Gate
 from atcgs.log import Logs
 from atcgs.workspace import Workspace
-from fakes import FakePrompter
 
 PACKAGE = Path(__file__).resolve().parents[2] / "atcgs"
 LOGIN, PASSWORD = "needle-login-7391", "needle-password-5528"

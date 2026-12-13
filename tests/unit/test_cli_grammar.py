@@ -7,14 +7,13 @@ a subcommand is a plain word, a ``--name`` is only an option, a ``-x`` is only t
 or acts itself. Rule 2 (an option changes how, never which, action runs) is a judgement no test
 can make; every other rule is checked here, at every level of the tree.
 """
-# ruff: noqa: I001
 
 from __future__ import annotations
 
 import argparse
 
-import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
 import pytest
+
 from atcgs.cli import build_parser
 
 

@@ -1,12 +1,10 @@
 """The command line mirrors the Python API one-to-one: the parser and `Gate` name the same actions."""
-# ruff: noqa: I001
 
 from __future__ import annotations
 
 import argparse
 import inspect
 
-import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
 from atcgs import Gate
 from atcgs.cli import build_parser
 from atcgs.delegation import DelegatedOps

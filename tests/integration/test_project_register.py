@@ -185,7 +185,7 @@ class PromoteTests(unittest.TestCase):
         desk.admit(AUTH, self.dir / "req.json")
 
     def promote(self, *args):
-        return Login(Workspace(), FakePrompter(*OPX_LOGIN)).promote("OPX", "t", *args)
+        return Login(Workspace(), FakePrompter(*OPX_LOGIN)).promote("OPX", "t", *args)["promote"]
 
     def test_a_fast_forward_is_pushed(self):
         dev = git(self.remote, "rev-parse", "dev")

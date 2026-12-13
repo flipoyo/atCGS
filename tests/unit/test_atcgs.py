@@ -1,5 +1,4 @@
 """Offline PRIME CGS frontier regressions (no Git/network/write operations)."""
-# ruff: noqa: I001
 
 import argparse
 import io
@@ -12,16 +11,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
+from ComplexGitSync.cli import _PLANNED_COMMANDS
+
 from atcgs import __version__, run
 from atcgs.authorization import AUTHORIZE_ENV, Authorization
 from atcgs.cli import build_parser
 from atcgs.delegation import DelegatedOps
-from atcgs.frontier import FRONTIERS, PRIME_CGS, PRIME_G, TRANSITIONS, Evidence, OpFrontier, Unauthorized
+from atcgs.frontier import (
+    FRONTIERS,
+    PRIME_CGS,
+    PRIME_G,
+    TRANSITIONS,
+    Evidence,
+    OpFrontier,
+    Unauthorized,
+)
 from atcgs.legacy import LegacySpelling
 from atcgs.mounts import MOUNTS_ENV, CgsMount, MountTable
 from atcgs.workspace import Workspace
-from ComplexGitSync.cli import _PLANNED_COMMANDS
 
 PIXI_ENV = "PIXI_PROJECT_ROOT"
 ROOT = Path(__file__).resolve().parents[2]

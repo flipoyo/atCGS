@@ -51,10 +51,10 @@ class CountingPrompter(FakePrompter):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.asked: list[bool] = []
+        self.typed: list[bool] = []
 
     def identity(self, who, confirm=False):
-        self.asked.append(confirm)
+        self.typed.append(confirm)
         return super().identity(who, confirm)
 
 
@@ -180,7 +180,7 @@ class CaseNewTests(InitSetup):
 
     def test_the_plan_is_shown_before_the_y_and_the_password_is_asked_once(self):
         self.run_init()
-        self.assertEqual(self.prompter.asked, [True])  # one login and password, typed twice because the key is new
+        self.assertEqual(self.prompter.typed, [True])  # one login and password, typed twice because the key is new
         self.assertEqual(len(self.prompter.shown), 1)
         self.assertEqual(self.prompter.shown[0]["case"], "new")
         self.assertEqual(len(self.prompter.questions), 1)
@@ -292,7 +292,7 @@ class GuardTests(InitSetup):
         self.assertEqual(OwnerInit.behind(self.ws), 1)
         with self.assertRaisesRegex(ValueError, "1 commit.*behind origin/HT-BETA.*git pull"):
             self.run_init()
-        self.assertEqual(self.prompter.asked, [])  # refused before anything was asked or made
+        self.assertEqual(self.prompter.typed, [])  # refused before anything was asked or made
         self.assertFalse(self.ukey.exists())
 
 
