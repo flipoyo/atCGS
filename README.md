@@ -97,6 +97,11 @@ pixi run cgs --help
 pixi run cgs DEV login MOLO-HRDW status     # asks your login and password
 ```
 
+The command is `cgs <LAYER> <command>`; each layer's `--help` lists what it may run
+(`pixi run cgs OPX --help`). From Python, `from atcgs import Gate` is the same thing as an API;
+`--quiet` drops the info log lines. The spellings of 1.x are refused with a pointer to the new one:
+see the [migration table](TUTOS/operator/REFERENCE.md#12-the-python-api-logging-exit-codes-and-the-200-migration).
+
 Two tutorials:
 
 1. **[Operate a new project](TUTOS/TUTO_1_OPERATE_A_PROJECT.md)**: who does what, from the

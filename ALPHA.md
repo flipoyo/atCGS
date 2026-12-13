@@ -29,16 +29,16 @@ rules, so `@cgs` and `cgitsync` share one environment. Every command is a task:
 pixi install
 pixi run cgs --help
 pixi run cgs --version    # ComplexGraphSync 1.14.1 (local, no cgitsync)
-pixi run cgs OPX          # emits .gts OPX DEV .cgs (evidence: unverified)
-pixi run cgs DEV          # emits .cgs DEV USR .toml
-pixi run cgs USR          # emits .toml USR PUB .omniscience
-pixi run cgs PUB          # read-only PUBLIC answer: .poe {.omniscience, .cgs, *G}
-pixi run cgs USR .omniscience   # resolve the PUBLIC mount
+pixi run cgs OPX transition   # emits .gts OPX DEV .cgs (evidence: unverified)
+pixi run cgs DEV transition   # emits .cgs DEV USR .toml
+pixi run cgs USR transition   # emits .toml USR PUB .omniscience
+pixi run cgs PUB answer       # read-only PUBLIC answer: .poe {.omniscience, .cgs, *G}
+pixi run cgs USR mount omniscience   # resolve the PUBLIC mount
 # Stateful operations need an explicit owner grant (OPX and/or DEV):
 ATCGS_AUTHORIZE=OPX pixi run cgs OPX bootstrap example.cgs
 ATCGS_AUTHORIZE=DEV pixi run cgs DEV status
 ATCGS_AUTHORIZE=DEV pixi run cgs DEV release freeze "ALPHA release" --dry-run
-ATCGS_AUTHORIZE=OPX,DEV pixi run cgs DEV .cgitsync   # resolve the PRIVATE mount
+ATCGS_AUTHORIZE=OPX,DEV pixi run cgs DEV mount cgitsync   # resolve the PRIVATE mount
 ATCGS_AUTHORIZE=DEV pixi run cgs DEV env check --cgs .config/cgs-dev-beta.cgs
 # Identity and access (REFERENCE.md § 6); logins and passwords are asked, never passed:
 pixi run identity-demo                      # the whole flow on throwaway data
@@ -59,12 +59,12 @@ asking for `.cgitsync`).
 
 ## Selectors
 
-| Selector | Without argument | With argument |
+| Selector | Alone (`transition`; `answer` for PUB) | With a command |
 | --- | --- | --- |
-| `OPX` | emit `.gts OPX DEV .cgs` | authorized `cgitsync` verb, or `.cgitsync`/`.omniscience` |
-| `DEV` | emit `.cgs DEV USR .toml` | authorized `cgitsync` verb, or `.cgitsync`/`.omniscience` |
-| `USR` | emit `.toml USR PUB .omniscience` | `.omniscience` only |
-| `PUB` | PUBLIC answer (terminal layer) | `.omniscience` only |
+| `OPX` | emit `.gts OPX DEV .cgs` | authorized `cgitsync` operation, or `mount cgitsync`/`mount omniscience` |
+| `DEV` | emit `.cgs DEV USR .toml` | authorized `cgitsync` operation, or `mount cgitsync`/`mount omniscience` |
+| `USR` | emit `.toml USR PUB .omniscience` | `mount omniscience` only |
+| `PUB` | PUBLIC answer (terminal layer) | `mount omniscience` only |
 
 - Exactly three edges exist; `PUB` is terminal. Skipped, reversed or invented
   edges are refused by `OpFrontier.emit`.
@@ -90,7 +90,7 @@ one cgitsync reports for itself. `tests/test_layers.py` keeps it in step.
 `.config/cgs-dev-beta.cgs` is the one tree the Owner installs, and the development Operating
 Space of atCGS: project `cgs` on `HT-BETA`, with the agentic layout of ComplexGitSync (as
 sshKeyGen and adminSys). There is no level branch (`opx`, `dev`, `usr`) and no level file: what a
-DEV or a USR gets is the role template of `request --register` (TUTO 1 C2). The name is not a
+DEV or a USR gets is the role template of `request register` (TUTO 1 C2). The name is not a
 level file for ComplexGitSync, which reads `<project>-<xxx>.cgs` as branch `xxx` only for a
 three-character `xxx`. There is no PUB install file any more: a plain clone of atCGS is one.
 

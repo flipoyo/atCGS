@@ -26,7 +26,7 @@ OPX command on this machine (it is not a password).
 | B1 | Owner | write and validate `examples/<project>.cgs` (new project only) |
 | B2 | Owner | `OPX init PROJECT` |
 | C1 | Newcomer | `git clone`, `pixi install` |
-| C2 | Newcomer | `<ROLE> request --register` |
+| C2 | Newcomer | `<ROLE> request register` |
 | C3 | Newcomer | send the file, say the uid by phone |
 | C4 | Owner | `OPX intake`, set `confirmed = true` |
 | C5 | Owner | `OPX onboard LIST` |
@@ -96,7 +96,7 @@ pair is another person. Login: any text, not secret. Password: a long passphrase
 
 ```bash
 cd ~/atCGS
-pixi run cgs DEV request --register MOLO-HRDW=DEV --name "Bruno" ~/bruno.toml
+pixi run cgs DEV request register ~/bruno.toml MOLO-HRDW=DEV --name "Bruno"
 ```
 
 Write down the printed `uid`. The file holds only public data; do not edit it.

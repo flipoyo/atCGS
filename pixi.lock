@@ -178,7 +178,7 @@ packages:
 - pypi: ./
   name: atcgs
   version: 1.14.1
-  sha256: b3ced35c65ce25bdc449c006dcdd1254c46f1bb7501f1ce19d922f63d3d2ad07
+  sha256: d877ef6ee2f009a200ab2713e558cee1009fb0134f9586e2765fb31f9ed9eea8
   requires_dist:
   - cryptography>=44
   - complexgitsync @ git+https://github.com/flipoyo/ComplexGitSync.git@HT-BETA
