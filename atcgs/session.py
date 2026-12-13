@@ -1,6 +1,6 @@
 """A session, from login to an activated Twin (REFERENCE.md § 6).
 
-    1  login, password       -> IDSK, IDPUB, UID, in memory      (the caller: identity.derive)
+    1  login, password       -> IDSK, IDPUB, UID, in memory      (the caller: Identity.derive)
     2  identity journal      UID enrolled and not revoked?
     3  proof of possession   IDSK signs (nonce, UID, Twin, time); checked
     4  access journal        the repos where UID holds the requested role
@@ -15,6 +15,7 @@ is handed only to the subprocesses the session runs.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -23,9 +24,16 @@ import time
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from atcgs.identity import Identity, verify
-from atcgs.journal import Grant, Register, canonical, fingerprint
-from atcgs.ukey import SshKey, UniversalKeyError, open_universal
+from atcgs.grant import Grant
+from atcgs.identity import Identity
+from atcgs.journal import Statement
+from atcgs.register import Register
+from atcgs.ukey import SshKey, UniversalKey, UniversalKeyError
+
+__all__ = ["DEFAULT_LIFETIME", "SSH_WRAPPER", "READS", "AccessRefused", "Session"]
+
+LOG = logging.getLogger(__name__)
+AUDIT = logging.getLogger("atcgs.audit")
 
 DEFAULT_LIFETIME = 3600  # seconds a key stays in the agent, even if close() never runs
 _SOCKET_LIMIT = 90  # Unix socket paths are limited to ~108 bytes
@@ -63,37 +71,13 @@ class AccessRefused(PermissionError):
     """The journals do not let this UID act as the requested layer."""
 
 
-def challenge(nonce: bytes, uid: str, twin: str, when: int) -> bytes:
-    return b"atCGS/session/v1\n" + canonical({"nonce": nonce.hex(), "uid": uid, "twin": twin, "time": when})
-
-
-def repo_path(repo: str) -> str:
-    """`owner/name`, lower-case, as the remote command names it: github:o/n, https://host/o/n(.git)."""
-    path = repo.split(":", 1)[1] if repo.startswith("github:") else repo.split("://", 1)[-1].split("/", 1)[-1]
-    parts = path.strip("/").removesuffix(".git").lower().split("/")
-    return "/".join(parts[-2:])
-
-
-def _socket_parent() -> str | None:
-    base = tempfile.gettempdir()
-    if len(base) < _SOCKET_LIMIT - 30:
-        return None
-    return "/tmp" if os.path.isdir("/tmp") else None
-
-
-def _tool(name: str) -> str:
-    path = shutil.which(name)
-    if path is None:
-        raise FileNotFoundError(f"{name} is not on PATH (it comes with openssh in the Pixi environment)")
-    return path
-
-
 class Session:
     """Steps 2 to 8; use it as a context manager."""
 
     def __init__(self, identity: Identity, register: Register, ukey: bytes, twin: str, layer: str,
                  lifetime: int = DEFAULT_LIFETIME) -> None:
         if layer not in ("OPX", "DEV", "USR"):
+            LOG.warning("refused: %s has no ssh access", layer)
             raise AccessRefused(f"{layer} has no ssh access: PUB needs no session")
         self.identity, self.register, self.twin, self.layer = identity, register, twin, layer
         self.lifetime = lifetime
@@ -101,6 +85,7 @@ class Session:
         self._ukey = ukey
         self._dir: Path | None = None
         self._agent: subprocess.Popen[bytes] | None = None
+        self._opened = False
 
     # steps 2 to 6
     def __enter__(self) -> Session:
@@ -114,42 +99,77 @@ class Session:
         except BaseException:
             self.close()
             raise
+        self._opened = True
+        AUDIT.info("session opened layer=%s twin=%s uid=%s keys=%d", self.layer, self.twin, self.identity.uid, len(keys))
         return self
 
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    @staticmethod
+    def challenge(nonce: bytes, uid: str, twin: str, when: int) -> bytes:
+        """The statement IDSK signs to prove possession at the start of a session."""
+        return b"atCGS/session/v1\n" + Statement.canonical(
+            {"nonce": nonce.hex(), "uid": uid, "twin": twin, "time": when})
+
+    @staticmethod
+    def repo_path(repo: str) -> str:
+        """`owner/name`, lower-case, as the remote command names it: github:o/n, https://host/o/n(.git)."""
+        path = repo.split(":", 1)[1] if repo.startswith("github:") else repo.split("://", 1)[-1].split("/", 1)[-1]
+        parts = path.strip("/").removesuffix(".git").lower().split("/")
+        return "/".join(parts[-2:])
+
+    @staticmethod
+    def _socket_parent() -> str | None:
+        base = tempfile.gettempdir()
+        if len(base) < _SOCKET_LIMIT - 30:
+            return None
+        return "/tmp" if os.path.isdir("/tmp") else None
+
+    @staticmethod
+    def _tool(name: str) -> str:
+        path = shutil.which(name)
+        if path is None:
+            raise FileNotFoundError(f"{name} is not on PATH (it comes with openssh in the Pixi environment)")
+        return path
+
+    def _refuse(self, reason: str) -> AccessRefused:
+        LOG.warning("session refused layer=%s twin=%s: %s", self.layer, self.twin, reason)
+        return AccessRefused(reason)
+
     def _authorise(self) -> dict[str, Grant]:
         state = self.register.state()
         uid = self.identity.uid
         if not state.is_active(uid):
-            raise AccessRefused("this login/password is not enrolled, or was revoked: PUB")
+            raise self._refuse("this login/password is not enrolled, or was revoked: PUB")
         nonce, when = os.urandom(32), int(time.time())
-        statement = challenge(nonce, uid, self.twin, when)
-        if not verify(state.active[uid], self.identity.sign(statement), statement):
-            raise AccessRefused("proof of possession failed")
+        statement = Session.challenge(nonce, uid, self.twin, when)
+        if not Identity.verify(state.active[uid], self.identity.sign(statement), statement):
+            raise self._refuse("proof of possession failed")
         mine = state.roles(uid)
         if not any(g.role == self.layer for g in mine.values()):
-            raise AccessRefused(f"this UID holds no {self.layer} grant")
+            raise self._refuse(f"this UID holds no {self.layer} grant")
         # A session acts at its level, and also reads what the UID may read: its USR grants
         # (read-only deploy keys), such as a twin's gate repositories for a DEV.
         return {repo: g for repo, g in mine.items() if g.role in READS[self.layer]}
 
     def _keys(self) -> list[SshKey]:
-        held = {(k.repo, fingerprint(k.public)): k for k in open_universal(self.identity, self._ukey)}
+        held = {(k.repo, Statement.fingerprint(k.public)): k for k in UniversalKey.open(self.identity, self._ukey)}
         self._ukey = b""
         keys = []
         for repo, grant in sorted(self.grants.items()):
             key = held.get((repo, grant.fingerprint))
             if key is None:
+                LOG.warning("session refused: the UniversalKey holds no key for %s matching the granted one", repo)
                 raise UniversalKeyError(f"the UniversalKey holds no key for {repo} matching the granted one")
             keys.append(key)
         return keys
 
     def _start_agent(self) -> None:
-        self._dir = Path(tempfile.mkdtemp(prefix="cgs-agent-", dir=_socket_parent()))
+        self._dir = Path(tempfile.mkdtemp(prefix="cgs-agent-", dir=Session._socket_parent()))
         socket = self._dir / "agent"
-        self._agent = subprocess.Popen([_tool("ssh-agent"), "-D", "-a", str(socket)],
+        LOG.info("run ssh-agent")
+        self._agent = subprocess.Popen([Session._tool("ssh-agent"), "-D", "-a", str(socket)],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 5
         while not socket.exists():
@@ -158,7 +178,8 @@ class Session:
             time.sleep(0.02)
 
     def _add(self, key: SshKey) -> None:
-        subprocess.run([_tool("ssh-add"), "-q", "-t", str(self.lifetime), "-"], input=key.private.encode(),
+        LOG.info("run ssh-add repo=%s", key.repo)
+        subprocess.run([Session._tool("ssh-add"), "-q", "-t", str(self.lifetime), "-"], input=key.private.encode(),
                        env=self.env(), check=True, capture_output=True)
 
     def _write_ssh(self, keys: list[SshKey]) -> None:
@@ -169,10 +190,10 @@ class Session:
         for number, key in enumerate(keys):
             public = self._dir / "keys" / f"{number}.pub"
             public.write_text(key.public + "\n")
-            lines.append(f"{repo_path(key.repo)} {public}")
+            lines.append(f"{Session.repo_path(key.repo)} {public}")
         (self._dir / "keys.map").write_text("\n".join(lines) + "\n")
         wrapper = self._dir / "ssh"
-        wrapper.write_text(SSH_WRAPPER.replace("@SSH@", _tool("ssh")))
+        wrapper.write_text(SSH_WRAPPER.replace("@SSH@", Session._tool("ssh")))
         wrapper.chmod(0o700)
 
     # step 7
@@ -189,7 +210,7 @@ class Session:
 
     def loaded(self) -> list[str]:
         """Fingerprints the agent holds, as `ssh-add -l` prints them."""
-        result = subprocess.run([_tool("ssh-add"), "-l"], env=self.env(), capture_output=True, text=True)
+        result = subprocess.run([Session._tool("ssh-add"), "-l"], env=self.env(), capture_output=True, text=True)
         return [line.split()[1] for line in result.stdout.splitlines() if line.strip()] if result.returncode == 0 else []
 
     def cgs(self) -> str:
@@ -211,15 +232,21 @@ class Session:
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{self.twin}.cgs"
         path.write_text(self.cgs(), encoding="utf-8")
+        AUDIT.info("write %s", path)
         return path
 
     def run(self, argv: Sequence[str], cwd: Path | None = None) -> subprocess.CompletedProcess[bytes]:
+        """Run *argv* with this session's agent and nothing from ~/.ssh. Only the program and its first argument are logged."""
+        LOG.info("run %s", " ".join(Path(argv[0]).name if i == 0 else a for i, a in enumerate(argv[:2])))
         return subprocess.run(list(argv), cwd=cwd, env=self.env())
 
     # step 8
     def close(self) -> None:
+        if self._opened:
+            AUDIT.info("session closed layer=%s twin=%s", self.layer, self.twin)
+            self._opened = False
         if self._dir is not None and self._agent is not None and self._agent.poll() is None:
-            subprocess.run([_tool("ssh-add"), "-D"], env=self.env(), capture_output=True)
+            subprocess.run([Session._tool("ssh-add"), "-D"], env=self.env(), capture_output=True)
         if self._agent is not None:
             self._agent.terminate()
             try:

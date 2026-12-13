@@ -15,6 +15,7 @@ zero-padded to a fixed size: the UniversalKey never tells how many keys it holds
 from __future__ import annotations
 
 import json
+import logging
 import os
 import struct
 from dataclasses import dataclass
@@ -31,7 +32,14 @@ from cryptography.hazmat.primitives.serialization import (
     load_ssh_private_key,
 )
 
-from atcgs.identity import Identity
+from atcgs.identity import UNIVERSAL_KEY_INFO, Identity
+
+__all__ = [
+    "SIDE", "UNIVERSAL_KEY_BYTES", "GROWTH", "MAX_LEVEL", "MAGIC", "VERSION", "NONCE", "TAG", "HEADER",
+    "PLAINTEXT", "UNIVERSAL_KEY_INFO", "UniversalKeyError", "SshKey", "UniversalKey",
+]
+
+LOG = logging.getLogger(__name__)
 
 SIDE = 256  # level 0
 UNIVERSAL_KEY_BYTES = SIDE * SIDE // 8  # 8 192
@@ -42,26 +50,6 @@ NONCE, TAG = 12, 16
 HEADER = len(MAGIC) + 1 + NONCE  # 17
 PLAINTEXT = UNIVERSAL_KEY_BYTES - HEADER - TAG  # 8 159, level 0
 _LENGTH = struct.Struct(">I")
-
-
-def universal_bytes(level: int = 0) -> int:
-    return UNIVERSAL_KEY_BYTES * GROWTH**level
-
-
-def plaintext_bytes(level: int = 0) -> int:
-    return universal_bytes(level) - HEADER - TAG
-
-
-def side(level: int = 0) -> int:
-    return SIDE * 2**level
-
-
-def level_of(ukey: bytes) -> int:
-    """The level a UniversalKey's length names; UniversalKeyError for any other length."""
-    for level in range(MAX_LEVEL + 1):
-        if len(ukey) == universal_bytes(level):
-            return level
-    raise UniversalKeyError("not a UniversalKey: wrong size, magic or version")
 
 
 class UniversalKeyError(ValueError):
@@ -78,6 +66,7 @@ class SshKey:
 
     @classmethod
     def generate(cls, repo: str, role: str) -> SshKey:
+        """A new Ed25519 key for *repo* at *role*."""
         pem = Ed25519PrivateKey.generate().private_bytes(Encoding.PEM, PrivateFormat.OpenSSH, NoEncryption())
         return cls(repo, role, pem.decode())
 
@@ -90,63 +79,98 @@ class SshKey:
         return f"SshKey(repo={self.repo!r}, role={self.role!r})"
 
 
-def _payload(keys: Sequence[SshKey]) -> bytes:
-    return json.dumps([{"repo": k.repo, "role": k.role, "private": k.private} for k in keys]).encode()
+class UniversalKey:
+    """The bytes of a UniversalKey: seal, open, reseal, its levels and its picture. Never instantiated."""
 
+    @staticmethod
+    def universal_bytes(level: int = 0) -> int:
+        """The size of a UniversalKey of *level*."""
+        return UNIVERSAL_KEY_BYTES * GROWTH**level
 
-def usage(keys: Sequence[SshKey], level: int = 0) -> tuple[int, int]:
-    """(bytes used, bytes available at the level the keys need, at least *level*): how full a UniversalKey is."""
-    used = _LENGTH.size + len(_payload(keys))
-    level = max(level, _fit(used))
-    return used, plaintext_bytes(level)
+    @staticmethod
+    def plaintext_bytes(level: int = 0) -> int:
+        """The room for keys inside a UniversalKey of *level*."""
+        return UniversalKey.universal_bytes(level) - HEADER - TAG
 
+    @staticmethod
+    def side(level: int = 0) -> int:
+        """The edge, in bits, of the square a UniversalKey of *level* is drawn as."""
+        return SIDE * 2**level
 
-def _fit(used: int) -> int:
-    """The smallest level whose plaintext holds *used* bytes."""
-    for level in range(MAX_LEVEL + 1):
-        if used <= plaintext_bytes(level):
-            return level
-    raise UniversalKeyError(f"these ssh keys do not fit in a UniversalKey, even at level {MAX_LEVEL}")
-
-
-def seal(identity: Identity, keys: Sequence[SshKey], min_level: int = 0) -> bytes:
-    """Seal the ssh keys into a fresh UniversalKey; a new nonce each time.
-
-    The UniversalKey has the smallest level the keys fit in, and never less than *min_level*: it grows, it does not shrink.
-    """
-    payload = _payload(keys)
-    level = max(min_level, _fit(_LENGTH.size + len(payload)))
-    size = plaintext_bytes(level)
-    plaintext = _LENGTH.pack(len(payload)) + payload
-    plaintext += bytes(size - len(plaintext))
-    nonce = os.urandom(NONCE)
-    header = MAGIC + bytes([VERSION]) + nonce
-    ukey = header + ChaCha20Poly1305(identity.universal_seal_key()).encrypt(nonce, plaintext, header)
-    assert len(ukey) == universal_bytes(level)
-    return ukey
-
-
-def open_universal(identity: Identity, ukey: bytes) -> list[SshKey]:
-    """Open a UniversalKey; a wrong login/password or a single changed bit is refused."""
-    level_of(ukey)  # any level is accepted; the length names it
-    if ukey[:4] != MAGIC or ukey[4] != VERSION:
+    @staticmethod
+    def level_of(ukey: bytes) -> int:
+        """The level a UniversalKey's length names; UniversalKeyError for any other length."""
+        for level in range(MAX_LEVEL + 1):
+            if len(ukey) == UniversalKey.universal_bytes(level):
+                return level
         raise UniversalKeyError("not a UniversalKey: wrong size, magic or version")
-    header, nonce = ukey[:HEADER], ukey[5:HEADER]
-    try:
-        plaintext = ChaCha20Poly1305(identity.universal_seal_key()).decrypt(nonce, ukey[HEADER:], header)
-    except InvalidTag:
-        raise UniversalKeyError("the UniversalKey does not open: wrong login/password, or the UniversalKey was altered") from None
-    (length,) = _LENGTH.unpack_from(plaintext)
-    return [SshKey(e["repo"], e["role"], e["private"]) for e in json.loads(plaintext[4:4 + length])]
 
+    @staticmethod
+    def _payload(keys: Sequence[SshKey]) -> bytes:
+        return json.dumps([{"repo": k.repo, "role": k.role, "private": k.private} for k in keys]).encode()
 
-def reseal(identity: Identity, ukey: bytes | None, added: Iterable[SshKey]) -> bytes:
-    """Add keys to an existing UniversalKey (or start one) and seal it again."""
-    keys = open_universal(identity, ukey) if ukey else []
-    return seal(identity, [*keys, *added], min_level=level_of(ukey) if ukey else 0)
+    @staticmethod
+    def _fit(used: int) -> int:
+        """The smallest level whose plaintext holds *used* bytes."""
+        for level in range(MAX_LEVEL + 1):
+            if used <= UniversalKey.plaintext_bytes(level):
+                return level
+        raise UniversalKeyError(f"these ssh keys do not fit in a UniversalKey, even at level {MAX_LEVEL}")
 
+    @staticmethod
+    def usage(keys: Sequence[SshKey], level: int = 0) -> tuple[int, int]:
+        """(bytes used, bytes available at the level the keys need, at least *level*): how full a UniversalKey is."""
+        used = _LENGTH.size + len(UniversalKey._payload(keys))
+        level = max(level, UniversalKey._fit(used))
+        return used, UniversalKey.plaintext_bytes(level)
 
-def to_pbm(ukey: bytes) -> bytes:
-    """The UniversalKey as a 256x256 1-bit image (binary PBM), to look at: it is noise."""
-    edge = side(level_of(ukey))
-    return f"P4\n{edge} {edge}\n".encode() + ukey
+    @staticmethod
+    def seal(identity: Identity, keys: Sequence[SshKey], min_level: int = 0) -> bytes:
+        """Seal the ssh keys into a fresh UniversalKey; a new nonce each time.
+
+        The UniversalKey has the smallest level the keys fit in, and never less than *min_level*: it grows, it does
+        not shrink. Raises UniversalKeyError when the keys fit at no level.
+        """
+        payload = UniversalKey._payload(keys)
+        level = max(min_level, UniversalKey._fit(_LENGTH.size + len(payload)))
+        size = UniversalKey.plaintext_bytes(level)
+        plaintext = _LENGTH.pack(len(payload)) + payload
+        plaintext += bytes(size - len(plaintext))
+        nonce = os.urandom(NONCE)
+        header = MAGIC + bytes([VERSION]) + nonce
+        ukey = header + ChaCha20Poly1305(identity.universal_seal_key()).encrypt(nonce, plaintext, header)
+        assert len(ukey) == UniversalKey.universal_bytes(level)
+        LOG.debug("sealed level=%d keys=%d", level, len(keys))
+        return ukey
+
+    @staticmethod
+    def open(identity: Identity, ukey: bytes) -> list[SshKey]:
+        """Open a UniversalKey; a wrong login/password or a single changed bit is refused.
+
+        Raises UniversalKeyError.
+        """
+        UniversalKey.level_of(ukey)  # any level is accepted; the length names it
+        if ukey[:4] != MAGIC or ukey[4] != VERSION:
+            raise UniversalKeyError("not a UniversalKey: wrong size, magic or version")
+        header, nonce = ukey[:HEADER], ukey[5:HEADER]
+        try:
+            plaintext = ChaCha20Poly1305(identity.universal_seal_key()).decrypt(nonce, ukey[HEADER:], header)
+        except InvalidTag:
+            raise UniversalKeyError(
+                "the UniversalKey does not open: wrong login/password, or the UniversalKey was altered") from None
+        (length,) = _LENGTH.unpack_from(plaintext)
+        keys = [SshKey(e["repo"], e["role"], e["private"]) for e in json.loads(plaintext[4:4 + length])]
+        LOG.debug("opened keys=%d", len(keys))
+        return keys
+
+    @staticmethod
+    def reseal(identity: Identity, ukey: bytes | None, added: Iterable[SshKey]) -> bytes:
+        """Add keys to an existing UniversalKey (or start one) and seal it again. Raises UniversalKeyError."""
+        keys = UniversalKey.open(identity, ukey) if ukey else []
+        return UniversalKey.seal(identity, [*keys, *added], min_level=UniversalKey.level_of(ukey) if ukey else 0)
+
+    @staticmethod
+    def to_pbm(ukey: bytes) -> bytes:
+        """The UniversalKey as a 256x256 1-bit image (binary PBM), to look at: it is noise."""
+        edge = UniversalKey.side(UniversalKey.level_of(ukey))
+        return f"P4\n{edge} {edge}\n".encode() + ukey
