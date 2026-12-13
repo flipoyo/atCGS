@@ -58,7 +58,7 @@ class ApplyVersionTests(unittest.TestCase):
             text = (self.root / target.path).read_text(encoding="utf-8")
             with self.subTest(path=target.path):
                 self.assertEqual(text.count("9.8.7"), len(target.patterns))
-                self.assertNotIn(__version__, text)
+                self.assertNotIn(__version__, text.replace("SemVer 2.0.0", ""))  # the spec's name, not a version field
 
     def test_nothing_is_written_when_one_target_has_no_field(self):
         readme = self.root / "README.md"

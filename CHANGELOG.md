@@ -2,8 +2,48 @@
 
 Versions follow [Semantic Versioning](https://semver.org). The version is written in
 `atcgs/__init__.py`, `pyproject.toml`, `pixi.toml`, `spec/contracts.toml` and the user
-documents; `tests/test_version.py` keeps them equal. Up to 1.13.2-alpha the history is in the
+documents; `tests/unit/test_version.py` keeps them equal. Up to 1.13.2-alpha the history is in the
 commit subjects (`cgs-<version> ...`).
+
+## 2.0.0
+
+atCGS becomes class-first, with one Python API that its command line mirrors. **The command
+line breaks** (a MAJOR): the old spellings below are refused with a one-line pointer to the new
+form, and nothing is executed. Registers, UniversalKeys, pins and `.cgs` files written by 1.x
+are read unchanged: no frozen byte moved (`atCGS/glyph/v1`, the register lines, the
+UniversalKey layout, the pin, `spec/contracts.toml`).
+
+| 1.x | 2.0.0 |
+|---|---|
+| `cgs OPX`, `cgs DEV`, `cgs USR` | `cgs <LAYER> transition` |
+| `cgs PUB` | `cgs PUB answer` |
+| `cgs <LAYER> .omniscience`, `.cgitsync` | `cgs <LAYER> mount omniscience`, `mount cgitsync` |
+| `cgs <LAYER> request OUT REPO ROLE ...` | `cgs <LAYER> request keys OUT REPO ROLE ...` |
+| `cgs <LAYER> request --register P=R ... [--name N] OUT.toml` | `cgs <LAYER> request register OUT.toml P=R ... [--name N]` |
+| `cgs <LAYER> generate-ukey [--tree P] [--out F] [--plan]` | `cgs <LAYER> ukey regenerate [same options]` |
+| `cgs <LAYER> generate-ukey --from PATH`, `cgs OPX init --from PATH` | `cgs <LAYER> ukey adopt PATH` |
+
+Unchanged: `env show|check`, `user-credential`, `intake`, `onboard LIST --plan`, `enrol`,
+`admit`, `revoke`, `publish`, `login TWIN [op ...]`, `--version`, and the delegated cgitsync
+operations (`status`, `view-tree`, `bootstrap`, `initialise`, `env`, `release`), now generated
+from ComplexGitSync's own parser. `--help`, `-h` and `--version` are no longer delegated: argparse
+gives help at every level, and `--version` is the root option.
+
+- **Python API.** `atcgs.Gate(layer, *, env=None, prompter=None, github=None)` has one method
+  per command-line action, returns the dict the command prints, and documents its exceptions.
+  A login or a password never crosses it: an injected `Prompter` asks them.
+- **Command line.** Built with `argparse` from `Gate.ACTIONS` and `Gate.ALLOWED`, and checked
+  against the CLI grammar by `tests/unit/test_cli_grammar.py` and against `Gate` by
+  `tests/unit/test_api_mirror.py`. New root option `--quiet`.
+- **Class-first modules.** `commands.py` is removed; `Workspace`, `AccessDesk`, `Login`,
+  `CredentialReport`, `UkeyRecovery`, `OwnerInit`, `Onboarding`, `Intake`, `GitHub`, `Pin`,
+  `UniversalKey`, `Register`, `Grant`, `State` and the others replace the module functions;
+  every module has `__all__`. `pixi run check-oo` keeps the five lists empty.
+- **Logging.** Standard `logging`, handlers set by `cli.py` alone, on stderr at `INFO`;
+  `--quiet` drops `INFO` and keeps warnings, errors and the `atcgs.audit` events. No secret is
+  ever logged (S1, S2).
+- **Tests.** `tests/unit/` and `tests/integration/`; `pixi run test` runs both, new
+  `pixi run test-unit` and `pixi run test-integration`.
 
 ## 1.14.1
 

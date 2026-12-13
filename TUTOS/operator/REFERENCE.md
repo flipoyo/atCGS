@@ -234,7 +234,7 @@ The 4-bit codes survive as the level codes of § 3.
 - **`login` runs the level's command only for a bare `bootstrap`.** Any other verb
   runs as given on the command line.
 - **Deploy keys are not installed.** `deploy-keys` prints them; M7 would run them.
-- **One-line commit messages.** `cgs … commit` keeps only the first line.
+- **One-line commit messages.** `cgs <LAYER> login TWIN commit` keeps only the first line.
 - **The projection is `identity.jsonl` only.** `.omniscience` holds no hash record (short ticket
   opx-agentic-mounts) and no chain head beyond `atcgs/identity.head`.
 - **A DEV's `.memory` key opens the whole memory repository.** It is a deploy key of

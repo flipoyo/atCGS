@@ -11,7 +11,7 @@ from typing import Sequence
 
 # Inner SemVer 2.0.0 of ComplexGraphSync/@cgs: the single source of truth that
 # pyproject.toml, pixi.toml, spec/contracts.toml and the docs must match.
-__version__ = "1.14.1"
+__version__ = "2.0.0"
 
 __all__ = ["Gate", "__version__", "run"]
 

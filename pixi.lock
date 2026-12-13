@@ -177,8 +177,8 @@ packages:
   timestamp: 1784221492234
 - pypi: ./
   name: atcgs
-  version: 1.14.1
-  sha256: d877ef6ee2f009a200ab2713e558cee1009fb0134f9586e2765fb31f9ed9eea8
+  version: 2.0.0
+  sha256: 66031ae70322a3bf6784a34ccc4938f43f2229261b3834ab2be14cc77a5a4a85
   requires_dist:
   - cryptography>=44
   - complexgitsync @ git+https://github.com/flipoyo/ComplexGitSync.git@HT-BETA

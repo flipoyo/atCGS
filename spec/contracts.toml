@@ -1,7 +1,7 @@
-# atCGS 1.14.1 — ordered literal tuples; not .cgs grammar.
+# atCGS 2.0.0 — ordered literal tuples; not .cgs grammar.
 [contract]
 project = "ComplexGraphSync"
-version = "1.14.1"  # SemVer 2.0.0; must equal atcgs.__version__
+version = "2.0.0"  # SemVer 2.0.0; must equal atcgs.__version__
 state = "DECLARED_ONLY"
 prime_g = ["NAME", "NODE", "EDGE", "OP"]
 prime_cgs = ["OPX", "DEV", "USR", "PUB"]
