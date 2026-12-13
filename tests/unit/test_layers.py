@@ -11,9 +11,10 @@ from pathlib import Path
 from ComplexGitSync.tree.cgs_format import CgsDocument
 from ComplexGitSync.tree.environment_spec import Requirements, validate_environment_declaration
 
-from atcgs import build_name
+from atcgs.build import Build
 
-ROOT = Path(__file__).resolve().parents[1]
+build_name = Build.name
+ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / ".config" / "cgs-dev-beta.cgs"
 BRANCH = "HT-BETA"
 CGS_GIT = "git+https://github.com/flipoyo/ComplexGitSync.git@" + BRANCH
@@ -73,9 +74,9 @@ class LayerTreeTests(unittest.TestCase):
                                   "private": True, "writable": True, "nested_config": "disabled"})
 
     def test_the_register_is_in_the_memory_not_in_cgitsync(self):
-        from atcgs.commands import REGISTER
+        from atcgs.mounts import PRIVATE
 
-        self.assertEqual(REGISTER, ROOT / ".cgitsync" / ".memory" / ".register")
+        self.assertEqual(ROOT / PRIVATE / ".memory" / ".register", ROOT / ".cgitsync" / ".memory" / ".register")
         mounts = by_path(load()[1])
         self.assertEqual({path for path in mounts if path.startswith(".cgitsync")}, {".cgitsync/.memory"})
         self.assertFalse(any("register" in r["repository"] for r in mounts.values()))
@@ -176,10 +177,9 @@ class OpFrontierSharedTests(unittest.TestCase):
     def test_levels_and_codes_are_the_poe_of_complexgitsync(self):
         from ComplexGitSync.orchestre.op_levels import LEVELS
 
-        import atcgs
-        from atcgs.commands import ROLE_CODES
+        from atcgs.frontier import PRIME_CGS, ROLE_CODES
 
-        self.assertEqual(atcgs.PRIME_CGS, tuple(LEVELS))
+        self.assertEqual(PRIME_CGS, tuple(LEVELS))
         self.assertEqual(ROLE_CODES, {"OPX": "0000", "DEV": "1000", "USR": "1100", "PUB": "1111"})
 
     def test_workspace_spec_is_a_plain_project_not_a_level_file(self):

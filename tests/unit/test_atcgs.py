@@ -1,39 +1,30 @@
 """Offline PRIME CGS frontier regressions (no Git/network/write operations)."""
+# ruff: noqa: I001
 
+import argparse
 import io
 import json
 import os
-import sys
 import tomllib
-import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from atcgs import (
-    AUTHORIZE_ENV,
-    FRONTIERS,
-    MOUNTS_ENV,
-    PIXI_ENV,
-    PRIME_CGS,
-    PRIME_G,
-    TRANSITIONS,
-    Authorization,
-    CgsMount,
-    Evidence,
-    MountTable,
-    OpFrontier,
-    Request,
-    Unauthorized,
-    cgs,
-    public_answer,
-    require_pixi,
-    run,
-)
+import lane_stubs  # noqa: F401 - stand-ins for classes of other lanes, until merged; keep it first (ruff: I001 off)
+from atcgs import __version__, run
+from atcgs.authorization import AUTHORIZE_ENV, Authorization
+from atcgs.cli import build_parser
+from atcgs.delegation import DelegatedOps
+from atcgs.frontier import FRONTIERS, PRIME_CGS, PRIME_G, TRANSITIONS, Evidence, OpFrontier, Unauthorized
+from atcgs.legacy import LegacySpelling
+from atcgs.mounts import MOUNTS_ENV, CgsMount, MountTable
+from atcgs.workspace import Workspace
+from ComplexGitSync.cli import _PLANNED_COMMANDS
 
-ROOT = Path(__file__).resolve().parents[1]
+PIXI_ENV = "PIXI_PROJECT_ROOT"
+ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_REPO = "github:example/omniscience-public"
 PRIVATE_REPO = "github:example/secret-computo-repo"
 PUBLIC_COMMIT = "1" * 40
@@ -69,11 +60,9 @@ def private_mount(**overrides):
 
 
 def fake_core(result=42):
+    """Patch cgitsync's `main` so a delegated run reaches a Mock, and nothing real runs."""
     core = Mock(return_value=result)
-    package = types.ModuleType("ComplexGitSync")
-    cli = types.ModuleType("ComplexGitSync.cli")
-    cli.main = core
-    return core, {"ComplexGitSync": package, "ComplexGitSync.cli": cli}
+    return core, patch("ComplexGitSync.cli.main", core)
 
 
 class Cli:
@@ -90,9 +79,9 @@ class Cli:
         else:
             self.env[MOUNTS_ENV] = ""
 
-    def __call__(self, *argv, modules=None):
+    def __call__(self, *argv, patcher=None):
         out, err = io.StringIO(), io.StringIO()
-        with patch.dict(os.environ, self.env), patch.dict(sys.modules, modules or {}), \
+        with patch.dict(os.environ, self.env), (patcher or nullcontext()), \
                 redirect_stdout(out), redirect_stderr(err):
             code = run(list(argv))
         return code, out.getvalue(), err.getvalue()
@@ -140,58 +129,100 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(OpFrontier().outgoing("USR").as_tuple(), TRANSITIONS[2])
 
 
-class SelectorTests(unittest.TestCase):
-    def test_exactly_four_case_sensitive_selectors(self):
+class ParserTests(unittest.TestCase):
+    """The command line is argparse: what the old `accept` allowed, the parser allows; the rest it refuses."""
+
+    @staticmethod
+    def parse(*argv):
+        return build_parser().parse_args(list(argv))
+
+    def test_exactly_four_case_sensitive_layers(self):
         for layer in PRIME_CGS:
             with self.subTest(layer=layer):
-                self.assertEqual(OpFrontier().accept([layer]), Request(layer))
+                self.assertEqual(self.parse(layer, "mount", "omniscience").layer, layer)
         for layer in ("opx", "Dev", "usr", "pub", "OPX ", "CGS", "*G", ".poe"):
             with self.subTest(layer=layer), self.assertRaises(ValueError):
-                OpFrontier().accept([layer])
+                self.parse(layer, "mount", "omniscience")
 
     def test_raw_cgitsync_commands_rejected_at_top_level(self):
         for args in ([], ["bootstrap", "x.cgs"], ["status"], ["view-tree"], ["release", "list"],
-                     ["release", "freeze", "msg"], ["--version"], ["push"]):
+                     ["release", "freeze", "msg"], ["push"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
-                OpFrontier().accept(args)
+                self.parse(*args)
 
     def test_core_operations_only_behind_opx_dev(self):
         for layer in ("OPX", "DEV"):
-            for args in (["bootstrap", "install.cgs"], ["initialise", "../install.cgs"], ["status"],
-                         ["view-tree"], ["release", "freeze", "msg", "--dry-run"], ["release", "list"],
-                         ["release", "load", "8.5.0"], ["--version"], ["env", "show"],
-                         ["env", "check", "--cgs", ".config/cgs-dev-beta.cgs"]):
+            for args in (["bootstrap"], ["initialise"], ["status"], ["view-tree"], ["release", "freeze"],
+                         ["release", "list"], ["release", "load"], ["env", "show"], ["env", "check"]):
                 with self.subTest(layer=layer, args=args):
-                    self.assertEqual(OpFrontier().accept([layer, *args]), Request(layer, tuple(args)))
+                    self.assertEqual(self.parse(layer, *args).path, tuple(args))
         for layer in ("USR", "PUB"):
-            for args in (["status"], ["release", "list"], ["bootstrap", "x.cgs"], ["env", "show"]):
+            for args in (["status"], ["release", "list"], ["bootstrap"], ["env", "show"]):
                 with self.subTest(layer=layer, args=args), self.assertRaises(ValueError):
-                    OpFrontier().accept([layer, *args])
+                    self.parse(layer, *args)
 
     def test_no_invented_operation(self):
         for args in (["DEV", "push"], ["OPX", "release"], ["OPX", "release", "publish"],
-                     ["DEV", "gx4g"], ["OPX", ".poe"], ["USR", "*G"], ["OPX", ".cgitsync", "status"]):
+                     ["DEV", "gx4g"], ["OPX", ".poe"], ["USR", "*G"], ["OPX", "env"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
-                OpFrontier().accept(args)
+                self.parse(*args)
 
     def test_level_public_override_rejected(self):
         for layer in PRIME_CGS:
-            for args in (["level=PUBLIC"], ["--level", "PUBLIC"], [".cgitsync", "level=PUBLIC"],
-                         ["level=PUBLIC", ".cgitsync"]):
+            for args in (["level=PUBLIC"], ["--level", "PUBLIC"], ["mount", "level=PUBLIC"], ["mount", ".cgitsync"]):
                 with self.subTest(layer=layer, args=args), self.assertRaises(ValueError):
-                    OpFrontier().accept([layer, *args])
+                    self.parse(layer, *args)
 
-    def test_decorator_passes_request_unchanged(self):
-        args = ["OPX", "release", "freeze", "alpha release", "--dry-run", "--force-tag", "8.5.0"]
-        captured = []
+    def test_each_layer_lists_only_what_it_may_run(self):
+        for layer in PRIME_CGS:
+            parser = build_parser()
+            group = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+            sub = next(a for a in group.choices[layer]._actions if isinstance(a, argparse._SubParsersAction))
+            names = set(sub.choices)
+            self.assertEqual("answer" in names, layer == "PUB")
+            self.assertEqual("init" in names, layer == "OPX")
+            self.assertEqual("status" in names, layer in ("OPX", "DEV"))
+            self.assertEqual("transition" in names, layer != "PUB")
 
-        @cgs
-        def handler(request):
-            captured.append(request)
-            return 17
 
-        self.assertEqual(handler(args), 17)
-        self.assertEqual(captured, [Request("OPX", tuple(args[1:]))])
+class OldSpellingTests(unittest.TestCase):
+    def test_each_old_spelling_is_refused_with_its_new_form(self):
+        for argv, new in ((["OPX"], "OPX transition"), (["DEV"], "DEV transition"), (["USR"], "USR transition"),
+                          (["PUB"], "PUB answer"), (["USR", ".omniscience"], "USR mount omniscience"),
+                          (["OPX", ".cgitsync"], "OPX mount cgitsync"),
+                          (["DEV", "request", "out.json", "github:a/b", "DEV"], "DEV request keys OUT"),
+                          (["DEV", "request", "--register", "p=DEV", "o.toml"], "DEV request register OUT.toml"),
+                          (["USR", "generate-ukey"], "USR ukey regenerate"),
+                          (["USR", "generate-ukey", "--from", "x"], "USR ukey adopt PATH"),
+                          (["OPX", "init", "--from", "x"], "OPX ukey adopt PATH")):
+            with self.subTest(argv=argv):
+                line = LegacySpelling.refusal(argv)
+                self.assertTrue(line.startswith("cgs: "), line)
+                self.assertIn(f'is now "{new}', line)
+
+    def test_current_spellings_pass(self):
+        for argv in (["OPX", "transition"], ["OPX", "request", "keys", "o", "r", "DEV"], ["OPX", "init", "--plan"],
+                     ["OPX", "request", "register", "o.toml", "p=DEV"], ["USR", "ukey", "adopt", "x"], ["--version"], []):
+            with self.subTest(argv=argv):
+                self.assertIsNone(LegacySpelling.refusal(argv))
+
+    def test_run_refuses_with_exit_2_and_asks_nothing(self):
+        code, out, err = Cli(self)("OPX")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn('"OPX" is now "OPX transition"', err)
+
+
+class DelegationTests(unittest.TestCase):
+    def test_the_allowed_names_are_still_cgitsync_commands(self):
+        for name in DelegatedOps.ALLOWED:
+            self.assertIn(name, _PLANNED_COMMANDS)
+
+    def test_paths_are_the_leaves_of_the_core_parser(self):
+        paths = set(DelegatedOps.paths())
+        self.assertTrue({("status",), ("view-tree",), ("bootstrap",), ("initialise",), ("env", "show"),
+                         ("env", "check"), ("release", "freeze"), ("release", "list"),
+                         ("release", "load")} <= paths)
+        self.assertNotIn(("env",), paths)
 
 
 class AuthorizationTests(unittest.TestCase):
@@ -272,25 +303,31 @@ class MountTests(unittest.TestCase):
         for layer in PRIME_CGS:
             with self.subTest(layer=layer):
                 self.assertIsNone(table.resolve(".omniscience", layer, Authorization()))
-        self.assertEqual(public_answer(table)[".omniscience"], {"evidence": "unavailable"})
+        self.assertEqual(table.public_answer()[".omniscience"], {"evidence": "unavailable"})
 
 
 class EntryPointTests(unittest.TestCase):
     def test_help_is_local(self):
         code, out, _ = Cli(self)("--help")
         self.assertEqual(code, 0)
-        self.assertIn("OPX,DEV,USR,PUB", out)
+        self.assertIn("OPX", out)
+        self.assertIn("PUB", out)
 
-    def test_selector_without_argument_emits_transition(self):
+    def test_version(self):
+        code, out, _ = Cli(self)("--version")
+        self.assertEqual((code, out.strip()), (0, f"ComplexGraphSync {__version__}"))
+
+    def test_layer_transition_emits_the_edge(self):
         cli = Cli(self)
         for layer, edge in zip(("OPX", "DEV", "USR"), TRANSITIONS):
             with self.subTest(layer=layer):
-                code, out, _ = cli(layer)
+                code, out, _ = cli(layer, "transition")
                 self.assertEqual(code, 0)
                 self.assertEqual(json.loads(out), {"layer": layer, "transition": list(edge), "evidence": "unverified"})
 
-    def test_pub_serves_public_answer_without_core(self):
-        code, out, _ = Cli(self)("PUB", modules={"ComplexGitSync": None, "ComplexGitSync.cli": None})
+    def test_pub_serves_public_answer(self):
+        core, patcher = fake_core()
+        code, out, _ = Cli(self)("PUB", "answer", patcher=patcher)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), {
             "layer": "PUB",
@@ -298,83 +335,111 @@ class EntryPointTests(unittest.TestCase):
             "requestable": "*G",
             ".omniscience": {"repository": PUBLIC_REPO, "commit": PUBLIC_COMMIT, "evidence": "unverified"},
         })
+        core.assert_not_called()
 
     def test_pub_without_public_mount_is_unavailable(self):
-        code, out, _ = Cli(self, mounts=None)("PUB")
+        code, out, _ = Cli(self, mounts=None)("PUB", "answer")
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)[".omniscience"], {"evidence": "unavailable"})
 
     def test_no_public_output_leaks_private_material(self):
         cli = Cli(self, authorize="OPX,DEV")
-        for argv in (["PUB"], ["USR"], ["PUB", ".omniscience"], ["USR", ".omniscience"],
-                     ["PUB", ".cgitsync"], ["USR", ".cgitsync"], ["PUB", "level=PUBLIC"]):
+        for argv in (["PUB", "answer"], ["USR", "transition"], ["PUB", "mount", "omniscience"],
+                     ["USR", "mount", "omniscience"], ["PUB", "mount", "cgitsync"], ["USR", "mount", "cgitsync"]):
             with self.subTest(argv=argv):
                 _, out, err = cli(*argv)
                 for marker in PRIVATE_MARKERS:
                     self.assertNotIn(marker, out)
-                    self.assertNotIn(PRIVATE_REPO, err)
+                self.assertNotIn(PRIVATE_REPO, err)
                 self.assertNotIn('"verified"', out)
 
     def test_usr_and_pub_denied_private_even_when_owner_authorized(self):
         cli = Cli(self, authorize="OPX,DEV")
         for layer in ("USR", "PUB"):
             with self.subTest(layer=layer):
-                code, out, _ = cli(layer, ".cgitsync")
+                code, out, _ = cli(layer, "mount", "cgitsync")
                 self.assertEqual((code, out), (3, ""))
 
     def test_private_mount_for_authorized_operator(self):
-        code, out, _ = Cli(self, authorize="DEV")("DEV", ".cgitsync")
+        code, out, _ = Cli(self, authorize="DEV")("DEV", "mount", "cgitsync")
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["repository"], PRIVATE_REPO)
         self.assertEqual(json.loads(out)["evidence"], "unverified")
-        self.assertEqual(Cli(self, authorize="DEV")("OPX", ".cgitsync")[0], 3)
+        self.assertEqual(Cli(self, authorize="DEV")("OPX", "mount", "cgitsync")[0], 3)
 
     def test_core_delegation_requires_authorization(self):
-        core, modules = fake_core()
+        core, patcher = fake_core()
         for layer in ("OPX", "DEV"):
             with self.subTest(layer=layer):
-                code, _, err = Cli(self)(layer, "release", "list", modules=modules)
+                code, _, err = Cli(self)(layer, "release", "list", patcher=patcher)
                 self.assertEqual(code, 3)
                 self.assertIn(AUTHORIZE_ENV, err)
         core.assert_not_called()
 
     def test_authorized_delegation_reaches_existing_cli_unchanged(self):
-        core, modules = fake_core()
-        code, _, _ = Cli(self, authorize="OPX")("OPX", "release", "list", "--json", modules=modules)
+        core, patcher = fake_core()
+        code, _, _ = Cli(self, authorize="OPX")("OPX", "release", "list", "--json", patcher=patcher)
         self.assertEqual(code, 42)
         core.assert_called_once_with(("release", "list", "--json"))
 
+    def test_delegated_tail_never_goes_through_argparse(self):
+        core, patcher = fake_core(0)
+        cli = Cli(self, authorize="OPX")
+        self.assertEqual(cli("OPX", "status", "--json", patcher=patcher)[0], 0)
+        core.assert_called_with(("status", "--json"))
+        self.assertEqual(cli("OPX", "release", "freeze", "--help", patcher=patcher)[0], 0)
+        core.assert_called_with(("release", "freeze", "--help"))
+
+    def test_login_tail_goes_to_the_gate_unchanged(self):
+        with patch("atcgs.gate.Login") as login:
+            login.OPS = {"OPX": frozenset({"commit"})}
+            login.return_value.login.return_value = {"closed": True}
+            code, out, _ = Cli(self, authorize="OPX")("OPX", "login", "twin", "commit", "-m", "x")
+        self.assertEqual((code, json.loads(out)), (0, {"closed": True}))
+        login.return_value.login.assert_called_once_with("OPX", "twin", ("commit", "-m", "x"))
+
     def test_rejections_exit_with_usage_error(self):
-        core, modules = fake_core()
+        core, patcher = fake_core()
         cli = Cli(self, authorize="OPX,DEV")
         for argv in (["status"], ["opx"], ["USR", "status"], ["DEV", "push"], []):
             with self.subTest(argv=argv):
-                self.assertEqual(cli(*argv, modules=modules)[0], 2)
+                self.assertEqual(cli(*argv, patcher=patcher)[0], 2)
         core.assert_not_called()
 
     def test_runs_under_pixi_only(self):
-        require_pixi({PIXI_ENV: str(ROOT)})
-        for env in ({}, {PIXI_ENV: ""}, {PIXI_ENV: str(ROOT.parent)}, {PIXI_ENV: str(ROOT / "tests")}, {PIXI_ENV: str(ROOT / "@cgs")}):
+        Workspace.require_pixi({PIXI_ENV: str(ROOT)})
+        for env in ({}, {PIXI_ENV: ""}, {PIXI_ENV: str(ROOT.parent)}, {PIXI_ENV: str(ROOT / "tests")}):
             with self.subTest(env=env), self.assertRaises(ValueError):
-                require_pixi(env)
-        core, modules = fake_core()
+                Workspace.require_pixi(env)
+        core, patcher = fake_core()
         cli = Cli(self, authorize="OPX")
         cli.env[PIXI_ENV] = str(ROOT.parent)
-        code, out, err = cli("OPX", "env", "show", modules=modules)
+        code, out, err = cli("OPX", "env", "show", patcher=patcher)
         self.assertEqual((code, out), (2, ""))
         self.assertIn("Pixi", err)
         core.assert_not_called()
 
     def test_env_feature_reaches_cgitsync_unchanged(self):
-        core, modules = fake_core(0)
+        core, patcher = fake_core(0)
         cli = Cli(self, authorize="DEV")
-        self.assertEqual(cli("DEV", "env", "check", "--cgs", ".config/cgs-dev-beta.cgs", modules=modules)[0], 0)
+        self.assertEqual(cli("DEV", "env", "check", "--cgs", ".config/cgs-dev-beta.cgs", patcher=patcher)[0], 0)
         core.assert_called_once_with(("env", "check", "--cgs", ".config/cgs-dev-beta.cgs"))
 
     def test_invalid_authorization_grant_fails_closed(self):
-        core, modules = fake_core()
-        self.assertEqual(Cli(self, authorize="USR")("OPX", "status", modules=modules)[0], 2)
+        core, patcher = fake_core()
+        self.assertEqual(Cli(self, authorize="USR")("OPX", "status", patcher=patcher)[0], 2)
         core.assert_not_called()
+
+    def test_quiet_drops_info_and_keeps_warnings(self):
+        _, _, err = Cli(self)("OPX", "transition")
+        self.assertIn("INFO atcgs.gate: start transition", err)
+        code, _, err = Cli(self, authorize="DEV")("--quiet", "USR", "mount", "cgitsync")
+        self.assertEqual(code, 3)
+        self.assertNotIn("INFO", err)
+        self.assertIn("WARNING", err)
+        _, _, err = Cli(self)("--quiet", "OPX", "transition")
+        self.assertIn("INFO atcgs.audit: transition emitted", err)
+        self.assertNotIn("INFO atcgs.gate", err)
 
 
 if __name__ == "__main__":

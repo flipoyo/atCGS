@@ -2,8 +2,11 @@
 
 from atcgs import run
 
+__all__ = ["main"]
+
 
 def main() -> int:
+    """Run the command line."""
     return run()
 
 

@@ -4,7 +4,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from atcgs import ROOT, __version__, build_name, commit_subject
+from atcgs import __version__
+from atcgs.build import Build
+
+ROOT = Path(__file__).resolve().parents[2]
+build_name = Build.name
+commit_subject = Build.commit_subject
 
 
 def manifest(body):
