@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agent/.local/.dev/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".agent/.local/.dev/scripts"))
 from contract_check import FIXTURES, inspect  # noqa: E402
 
-SPEC = Path(__file__).resolve().parents[1] / "spec/contracts.toml"
+SPEC = Path(__file__).resolve().parents[2] / "spec/contracts.toml"
 
 
 def refused(test: unittest.TestCase, old: str, new: str) -> None:

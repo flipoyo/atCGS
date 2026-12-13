@@ -19,11 +19,12 @@ from typing import Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atcgs import require_pixi  # noqa: E402
-from atcgs.identity import Identity, derive, profile_from_env  # noqa: E402
-from atcgs.journal import JournalError, Register, enrol_statement, fingerprint  # noqa: E402
+from atcgs.identity import Identity  # noqa: E402
+from atcgs.journal import JournalError, Statement  # noqa: E402
+from atcgs.register import Register  # noqa: E402
 from atcgs.session import AccessRefused, Session  # noqa: E402
-from atcgs.ukey import SshKey, UniversalKeyError, seal, to_pbm  # noqa: E402
+from atcgs.ukey import SshKey, UniversalKey, UniversalKeyError  # noqa: E402
+from atcgs.workspace import Workspace  # noqa: E402
 
 REPO = "github:flipoyo/demo"
 # Demo credentials: they exist only in this file and in memory.
@@ -53,7 +54,7 @@ def step(number: object, title: str) -> None:
 def build_lab(directory: Path, repos: Sequence[str] = (REPO,), verbose: bool = True) -> Lab:
     """Steps 1 to 3: OPX and two users, both journals, one sealed UniversalKey each."""
     say = print if verbose else (lambda *_: None)
-    ids = {who: derive(*cred) for who, cred in CREDENTIALS.items()}
+    ids = {who: Identity.derive(*cred) for who, cred in CREDENTIALS.items()}
     opx = ids["opx"]
     register = Register(directory / "register", opx.pub)
     register.init(opx)
@@ -61,12 +62,12 @@ def build_lab(directory: Path, repos: Sequence[str] = (REPO,), verbose: bool = T
     (directory / "ukeys").mkdir()
     for who, role in ROLES.items():
         me = ids[who]
-        register.enrol(opx, me.pub, me.sign(enrol_statement(me.pub)))
+        register.enrol(opx, me.pub, me.sign(Statement.enrol(me.pub)))
         keys[who] = [SshKey.generate(repo, role) for repo in repos]
         for key in keys[who]:
             register.grant(opx, me.uid, key.repo, role, key.public)
-            say(f"   {who:5} UID {me.uid[:16]}…  {role} on {key.repo}  ssh {fingerprint(key.public)}")
-        (directory / "ukeys" / f"{who}.ukey").write_bytes(seal(me, keys[who]))
+            say(f"   {who:5} UID {me.uid[:16]}…  {role} on {key.repo}  ssh {Statement.fingerprint(key.public)}")
+        (directory / "ukeys" / f"{who}.ukey").write_bytes(UniversalKey.seal(me, keys[who]))
     return Lab(directory, ids, register, keys)
 
 
@@ -91,12 +92,12 @@ def show_ukey(lab: Lab, pbm_dir: Path | None) -> None:
         print(f"         ones in the sealed part: {ones} of {8 * len(data[17:])} (noise is ~50%)")
         if pbm_dir:
             pbm_dir.mkdir(parents=True, exist_ok=True)
-            (pbm_dir / f"{who}.pbm").write_bytes(to_pbm(data))
+            (pbm_dir / f"{who}.pbm").write_bytes(UniversalKey.to_pbm(data))
             print(f"         image: {pbm_dir / f'{who}.pbm'}")
 
 
 def login(lab: Lab) -> None:
-    alice = derive(*CREDENTIALS["alice"])  # recomputed from login + password, as at a real login
+    alice = Identity.derive(*CREDENTIALS["alice"])  # recomputed from login + password, as at a real login
     print(f"   derived again: UID {alice.uid[:16]}… (same as at enrol: {alice.uid == lab.ids['alice'].uid})")
     with Session(alice, lab.register, lab.ukey("alice").read_bytes(), "demo", "DEV", lifetime=60) as s:
         loaded = s.loaded()
@@ -124,7 +125,7 @@ def refusals(lab: Lab) -> None:
     ukey = lab.ukey("alice").read_bytes()
 
     def wrong_password() -> None:
-        with Session(derive("alice", "not the password"), lab.register, ukey, "demo", "DEV"):
+        with Session(Identity.derive("alice", "not the password"), lab.register, ukey, "demo", "DEV"):
             pass
 
     def flipped_bit() -> None:
@@ -172,10 +173,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pbm-dir", type=Path, help="also write each UniversalKey as a 256x256 PBM image here")
     args = parser.parse_args()
-    require_pixi()
+    Workspace.require_pixi()
     directory = Path(tempfile.mkdtemp(prefix="cgs-demo-"))
     try:
-        print(f"IdentityJournals demo, KDF profile '{profile_from_env()}', in {directory}")
+        print(f"IdentityJournals demo, KDF profile '{Identity.profile_from_env()}', in {directory}")
         step(1, "OPX and two users: login + password -> Ed25519 -> UID")
         lab = build_lab(directory)
         step(2, "The journals")

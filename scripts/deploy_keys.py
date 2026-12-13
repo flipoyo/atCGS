@@ -19,24 +19,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atcgs import require_pixi  # noqa: E402
-from atcgs.commands import register  # noqa: E402
-from atcgs.journal import State  # noqa: E402
-from atcgs.session import repo_path  # noqa: E402
+from atcgs.grant import State  # noqa: E402
+from atcgs.session import Session  # noqa: E402
+from atcgs.workspace import Workspace  # noqa: E402
 
 
 def commands(state: State, only: frozenset[str] = frozenset()) -> list[str]:
     """One `gh api` per active grant; with *only*, just the grants on those repos (owner/name or github:o/n)."""
-    wanted = {repo_path(repo) for repo in only}
+    wanted = {Session.repo_path(repo) for repo in only}
     lines = []
     for uid in sorted(state.active):
         for repo, grant in sorted(state.roles(uid).items()):
-            if not repo.startswith("github:") or (wanted and repo_path(repo) not in wanted):
+            if not repo.startswith("github:") or (wanted and Session.repo_path(repo) not in wanted):
                 continue
             read_only = "false" if grant.role in ("OPX", "DEV") else "true"
             title = f"atCGS {grant.role} {uid[:12]}"
             lines.append(" ".join([
-                "gh api", shlex.quote(f"repos/{repo_path(repo)}/keys"), "-f", shlex.quote(f"title={title}"),
+                "gh api", shlex.quote(f"repos/{Session.repo_path(repo)}/keys"), "-f", shlex.quote(f"title={title}"),
                 "-f", shlex.quote(f"key={grant.ssh}"), "-F", f"read_only={read_only}",
             ]))
     return lines
@@ -47,8 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", action="append", default=[], metavar="REPO",
                         help="only the grants on this repo (github:owner/name); repeatable. Default: all")
     args = parser.parse_args(argv)
-    require_pixi()
-    lines = commands(register().state(), frozenset(args.repo))
+    Workspace.require_pixi()
+    lines = commands(Workspace().register().state(), frozenset(args.repo))
     print(f"# {len(lines)} deploy key(s) from the access journal; review, then run:")
     print("\n".join(lines))
     return 0

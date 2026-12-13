@@ -32,3 +32,6 @@ packages = ["atcgs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: ssh-agent, sshd, git, gh doubles or pixi run tasks; set by folder (tests/integration/), never by hand",
+]

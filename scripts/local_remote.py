@@ -31,8 +31,8 @@ from identity_demo import REPO, Lab, build_lab, step  # noqa: E402
 OTHER = "github:flipoyo/other"
 REPOS = (REPO, OTHER)
 
-from atcgs import require_pixi  # noqa: E402
-from atcgs.session import Session, repo_path  # noqa: E402
+from atcgs.session import Session  # noqa: E402
+from atcgs.workspace import Workspace  # noqa: E402
 
 # The forced command of every key, `gate.sh rw|ro owner/name`: git over ssh only, to the
 # key's own repo only (a GitHub deploy key's rule), and receive-pack needs `rw`.
@@ -73,7 +73,7 @@ def authorized_keys(lab: Lab, gate: Path) -> str:
     for uid in sorted(state.active):
         for grant in state.roles(uid).values():
             mode = "rw" if grant.role in ("OPX", "DEV") else "ro"
-            lines.append(f'restrict,command="{gate} {mode} {repo_path(grant.repo)}" {grant.ssh} {grant.role}')
+            lines.append(f'restrict,command="{gate} {mode} {Session.repo_path(grant.repo)}" {grant.ssh} {grant.role}')
     return "\n".join(lines) + "\n"
 
 
@@ -85,7 +85,7 @@ class Remote:
         self.gate.chmod(0o755)
         self.keys = base / "authorized_keys"
         # Bare repos at <base>/<owner>/<name>.git, so the remote command names owner/name.
-        self.repos = {repo: base / f"{repo_path(repo)}.git" for repo in REPOS}
+        self.repos = {repo: base / f"{Session.repo_path(repo)}.git" for repo in REPOS}
         seed = base / "seed"
         subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
         (seed / "README").write_text("demo\n")
@@ -151,14 +151,14 @@ def scenario(lab: Lab, remote: Remote) -> bool:
     with Session(lab.ids["alice"], lab.register, lab.ukey("alice").read_bytes(), "demo", "DEV") as s:
         print(f"   alice's agent holds {len(s.loaded())} keys")
         for repo in REPOS:
-            work = base / "alice" / repo_path(repo)
+            work = base / "alice" / Session.repo_path(repo)
             good.append(report(f"clone {repo}", remote.git(s, "clone", "-q", remote.url(repo), str(work)), True))
             (work / "alice.txt").write_text("from alice\n")
             remote.git(s, "-C", str(work), "add", "alice.txt")
             remote.git(s, "-C", str(work), "commit", "-q", "-m", "alice")
             good.append(report(f"push  {repo}", remote.git(s, "-C", str(work), "push", "-q", "origin", "main"), True))
         print("   without the session's ssh, the agent offers its first key to every repo:")
-        work = base / "alice" / repo_path(OTHER)
+        work = base / "alice" / Session.repo_path(OTHER)
         (work / "again.txt").write_text("again\n")
         remote.git(s, "-C", str(work), "add", "again.txt")
         remote.git(s, "-C", str(work), "commit", "-q", "-m", "again")
@@ -186,7 +186,7 @@ def scenario(lab: Lab, remote: Remote) -> bool:
 
 
 def main() -> int:
-    require_pixi()
+    Workspace.require_pixi()
     for tool in ("git", "git-shell", "sshd", "ssh", "ssh-keygen"):
         need(tool)
     base = Path(tempfile.mkdtemp(prefix="cgs-remote-"))
@@ -195,7 +195,7 @@ def main() -> int:
         step(1, "Lab and local remote")
         lab = build_lab(base / "lab", REPOS)
         remote = Remote(base, lab)
-        print(f"   sshd on 127.0.0.1:{remote.port}, bare repos {', '.join(repo_path(r) for r in REPOS)}")
+        print(f"   sshd on 127.0.0.1:{remote.port}, bare repos {', '.join(Session.repo_path(r) for r in REPOS)}")
         passed = scenario(lab, remote)
     finally:
         if remote:

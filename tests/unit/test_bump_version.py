@@ -12,7 +12,7 @@ from unittest import mock
 
 from atcgs import __version__
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".agent" / ".local" / ".dev" / "scripts"
 if not (SCRIPTS / "bump_version.py").is_file():
     raise unittest.SkipTest("the private .dev mount is not here")

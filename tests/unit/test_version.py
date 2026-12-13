@@ -2,16 +2,16 @@
 
 import io
 import re
-import subprocess
 import sys
 import tomllib
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from atcgs import SYSTEM, __version__, run
+from atcgs import __version__
+from atcgs.cli import main
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / ".agent/.local/.dev/scripts"))
 from contract_check import inspect  # noqa: E402
 
@@ -21,7 +21,7 @@ SEMVER = re.compile(
     r"(?:-(?P<prerelease>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
     r"(?:\+(?P<buildmetadata>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
 )
-STALE = re.compile(r"\b0\.0\.0\b")
+SYSTEM = f"ComplexGraphSync {__version__}"  # what `cgs --version` prints (AdditionalSpecs 8.4)
 
 
 def toml(path: str) -> dict:
@@ -49,22 +49,13 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(readme[0], f"# atCGS — {SYSTEM}")
         self.assertIn(f"`{__version__}`", (ROOT / "ALPHA.md").read_text(encoding="utf-8"))
 
-    def test_no_stale_version_literal(self):
-        # atCGS's own tracked files only: the nested repositories (ComplexGitSync, the
-        # .agent mounts) carry their own versions, and some links point into absent mounts.
-        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True)
-        for path in sorted(ROOT / name for name in tracked.stdout.decode().split("\0") if name):
-            if path.suffix not in {".py", ".md", ".toml", ".json", ".c", ".cgs"} or path.name == Path(__file__).name \
-                    or not path.is_file():
-                continue
-            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                with self.subTest(path=str(path.relative_to(ROOT)), line=number):
-                    self.assertIsNone(STALE.search(line), line)
-
     def test_cli_version_is_local(self):
         out = io.StringIO()
         with redirect_stdout(out):
-            code = run(["--version"])
+            try:
+                code = main(["--version"])
+            except SystemExit as stop:  # argparse's version action exits by itself
+                code = stop.code or 0
         self.assertEqual((code, out.getvalue().strip()), (0, SYSTEM))
 
 

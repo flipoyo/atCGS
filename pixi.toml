@@ -20,7 +20,9 @@ project = "CGS"
 [tasks]
 cgs = { cmd = "python -m atcgs", description = "atCGS, the gate: pixi run cgs OPX|DEV|USR|PUB ..." }
 cgitsync = "cgitsync"  # ComplexGitSync on HT-BETA, the tool atCGS gates
-test = "python -m pytest tests"
+test = "python -m pytest tests"  # every test, unit and integration
+test-unit = "python -m pytest tests/unit"  # the fast run: no subprocess, no network, no ssh
+test-integration = "python -m pytest tests/integration"  # ssh-agent, sshd, git and gh doubles, pixi run tasks
 lint = "ruff check ."
 contract-inspect = "python .agent/.local/.dev/scripts/contract_check.py inspect"
 identity-demo = "python scripts/identity_demo.py"
@@ -31,6 +33,9 @@ deploy-keys = "python scripts/deploy_keys.py"
 # project's read-only gate .atcgs included, cannot cut a release.
 #   pixi run bump-version {major,minor,patch} [--pre STAGE] [--release] [--dry-run]
 bump-version = "python .agent/.local/.dev/scripts/bump_version.py"
+# Class-first shape ratchet (DevSpecs Object-Oriented Design): five lists over atcgs/, a baseline beside
+# the script that may only shrink. The script is private, like the two above.
+check-oo = "python .agent/.local/.dev/scripts/check_oo_conformance.py --check"
 check-spectree = "python .agent/.local/.dev/scripts/check_spectree.py --check --check-digest && python .agent/.local/.dev/scripts/agentic.py --check"
 # The owner commands an agent obeys here: `pixi run agentic --help` lists them, and
 # `pixi run agentic --check` fails when the list and the orders in CLAUDE.md differ.
